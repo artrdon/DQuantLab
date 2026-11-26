@@ -66,3 +66,4 @@ suite('sessionHasNoSelectableModel', () => {
 		assert.strictEqual(sessionHasNoSelectableModel(createSession('p'), service), false);
 	});
 });
+

@@ -442,16 +442,22 @@ export class SessionHeader extends Disposable {
 
 		const language = this._dquantLanguageService.getLanguage(session.sessionId);
 		const projectName = this._dquantLanguageService.getProjectName(session.sessionId);
+		const terminal = this._dquantLanguageService.getTerminalProfile(session.sessionId);
 		this._languageChip.style.display = '';
 		this._languageChip.classList.toggle('unset', !language);
+		// A terminal session is pinned to the generation of that terminal: its
+		// compiler, Wine prefix and MQL folder all belong to MT4 or MT5, so the
+		// language must not be switched here.
+		this._languageChip.disabled = !!terminal;
 
 		if (language) {
 			const presentation = DQUANT_LANGUAGE_PRESENTATION[language];
 			this._languageChip.textContent = presentation.label;
-			this._languageChip.title = projectName
-				? `${projectName} · ${presentation.description}`
-				: presentation.description;
-			this._languageChip.setAttribute('aria-label', localize('dquant.sessionLanguage.assigned', "Язык сессии: {0}. Нажмите, чтобы изменить.", presentation.label));
+			const parts = [projectName, terminal?.name, terminal?.root, presentation.description].filter((part): part is string => !!part);
+			this._languageChip.title = parts.join(' · ');
+			this._languageChip.setAttribute('aria-label', terminal
+				? localize('dquant.sessionLanguage.terminal', "Язык сессии: {0}. Терминал: {1}.", presentation.label, terminal.name ?? '')
+				: localize('dquant.sessionLanguage.assigned', "Язык сессии: {0}. Нажмите, чтобы изменить.", presentation.label));
 		} else {
 			this._languageChip.textContent = localize('dquant.sessionLanguage.unset', "MQL");
 			this._languageChip.title = localize('dquant.sessionLanguage.unsetTitle', "Привязать эту сессию к MQL4 или MQL5");

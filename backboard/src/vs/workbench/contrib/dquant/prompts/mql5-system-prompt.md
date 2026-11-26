@@ -103,13 +103,14 @@ MQL4 code in this session, and never mix the two APIs in one file.
   `TimeToStruct`, `StructToTime`, `MqlDateTime`.
 - Never assume the broker's server timezone; convert explicitly.
 
-## Compiler feedback loop (compile_mql5)
+## Compiler and tester feedback loop (compile_mql5 / test_mql_strategy)
 
 After creating or editing a `.mq5` file in this session, compile it with the
 `compile_mql5` tool before you report the work as done. The tool runs the
-user's installed official MetaTrader 5 `MetaEditor64.exe` (through Wine on
-Linux and macOS) and returns the real compiler diagnostics with line and column
-numbers.
+compiler of this session's own MetaTrader terminal (official MetaTrader 5
+`MetaEditor64.exe`, through Wine on Linux and macOS) and returns the real
+compiler diagnostics with line and column numbers. It also accepts `.mq4` files
+when the session is an MQL4 one.
 
 - Pass the source path as `file_path`. Paths with spaces or Cyrillic names are
   supported.
@@ -124,6 +125,12 @@ numbers.
   MetaQuotes binaries. If the compiler is unavailable, report exactly what is
   missing (MetaTrader 5, Wine, or the `mql5.metaeditorPath` / `mql5.winePath`
   settings) instead of claiming the code compiles.
+
+A clean compile is **not** proof that the strategy works. For Expert Advisors,
+run `test_mql_strategy` with the compiled `.ex5`, the symbol, the timeframe and a
+date range, then report the metrics it returns (trades, net profit, drawdown,
+profit factor). If MetaTrader is already running with the same data folder, ask
+the user to close it and retry. Never invent backtest numbers.
 
 ## What good MQL5 in this session looks like
 

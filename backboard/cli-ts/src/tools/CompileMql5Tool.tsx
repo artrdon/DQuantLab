@@ -20,7 +20,7 @@ const schema = z.object({
 		.string()
 		.min(1)
 		.describe(
-			"Path to the .mq5 source file to compile. Absolute, or relative to the session working directory.",
+			"Path to the .mq5 (or .mq4) source file to compile. Absolute, or relative to the session working directory.",
 		),
 	timeout: z
 		.number()

@@ -12,8 +12,8 @@ import { Codicon } from '../../../../base/common/codicons.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derivedObservableWithCache, IObservable, IReader, observableSignalFromEvent, observableValue } from '../../../../base/common/observable.js';
-import { isWeb } from '../../../../base/common/platform.js';
-import { isEqual } from '../../../../base/common/resources.js';
+import { isWeb, isWindows } from '../../../../base/common/platform.js';
+import { basename, dirname, isEqual } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -51,8 +51,18 @@ import { HiddenItemStrategy, MenuWorkbenchToolBar } from '../../../../platform/a
 import { Menus } from '../../../browser/menus.js';
 import { ISimpleModeBackgroundService } from './simpleModeBackgroundService.js';
 import { IDquantSessionLanguageService } from '../../../services/dquant/browser/dquantSessionLanguageService.js';
-import { DquantWelcomeWidget, IDquantWelcomeResult } from '../../dquant/browser/dquantWelcomeWidget.js';
+import { IDquantTerminalDiscoveryService } from '../../../services/dquant/browser/dquantTerminalDiscoveryService.js';
+import { DquantWelcomeWidget, IDquantWelcomeHost, IDquantWelcomeResult } from '../../dquant/browser/dquantWelcomeWidget.js';
 import { DQUANT_LANGUAGE_PRESENTATION } from '../../../common/dquant/dquantPresentation.js';
+import { IDquantTerminal, toDquantTerminalProfile } from '../../../common/dquant/dquantTerminals.js';
+import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
+
+/**
+ * Files view container registered by `contrib/files/browser/files.contribution.ts`.
+ * Opened (without stealing focus) after a terminal session starts so the user
+ * immediately sees that terminal's Experts/Indicators/Scripts folders.
+ */
+const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
 
 // #region --- New Chat Widget ---
 
@@ -353,6 +363,8 @@ export class NewChatWidget extends Disposable {
 		@IAgentCliSetupService private readonly agentCliSetupService: IAgentCliSetupService,
 		@ISimpleModeBackgroundService private readonly simpleModeBackgroundService: ISimpleModeBackgroundService,
 		@IDquantSessionLanguageService private readonly dquantSessionLanguageService: IDquantSessionLanguageService,
+		@IDquantTerminalDiscoveryService private readonly dquantTerminalDiscoveryService: IDquantTerminalDiscoveryService,
+		@IViewsService private readonly viewsService: IViewsService,
 		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
 	) {
 		super();
@@ -1031,11 +1043,179 @@ export class NewChatWidget extends Disposable {
 
 	// --- DQuant welcome flow -------------------------------------------------
 
-	/** Mounts the two-step welcome panel over the composer. */
+	/** Mounts the terminal picker + project name welcome panel over the composer. */
 	private _renderDquantWelcome(container: HTMLElement): void {
-		const welcome = this._register(new DquantWelcomeWidget(selection => this._createDquantSession(selection)));
+		const host: IDquantWelcomeHost = {
+			create: selection => this._createDquantSession(selection),
+			listTerminals: force => this.dquantTerminalDiscoveryService.discover(force),
+			pickFolder: () => this._pickDquantTerminalFolder(),
+		};
+		const welcome = this._register(new DquantWelcomeWidget(host));
 		this._dquantWelcome = welcome;
 		container.appendChild(welcome.element);
+	}
+
+	/**
+	 * Manual fallback for the welcome terminal list: the user points at an MQL4
+	 * or MQL5 folder (or at the folder that contains it) and the composer builds
+	 * a terminal descriptor. The install folder is resolved from MetaTrader's
+	 * own `origin.txt` (and the Wine prefix the folder lives in) so the compiler,
+	 * terminal and tester still come from the terminal the user picked.
+	 */
+	private async _pickDquantTerminalFolder(): Promise<IDquantTerminal | undefined> {
+		const picked = await this.fileDialogService.showOpenDialog({
+			canSelectFiles: false,
+			canSelectFolders: true,
+			canSelectMany: false,
+			title: localize('dquant.welcome.pickFolderTitle', "Выберите папку MQL4 или MQL5 терминала MetaTrader"),
+			openLabel: localize('dquant.welcome.pickFolderOpen', "Выбрать папку"),
+			defaultUri: this.pathService.userHome({ preferLocal: true }),
+		});
+		const folder = picked?.[0];
+		if (!folder) {
+			return undefined;
+		}
+
+		let root: URI | undefined;
+		for (const candidate of [folder, URI.joinPath(folder, 'MQL5'), URI.joinPath(folder, 'MQL4')]) {
+			const name = candidate.path.substring(candidate.path.lastIndexOf('/') + 1).toLowerCase();
+			if ((name === 'mql5' || name === 'mql4') && await this._isDirectory(candidate)) {
+				root = candidate;
+				break;
+			}
+		}
+		if (!root) {
+			this._dquantWelcome?.setTerminalStatus(localize('dquant.welcome.notMqlFolder', "В выбранной папке нет MQL4/MQL5. Выберите папку MQL5 или MQL4 терминала."), 'error');
+			return undefined;
+		}
+
+		const kind = root.path.toLowerCase().endsWith('/mql4') ? 'mql4' : 'mql5';
+		const dataDir = dirname(root);
+		const counts = {
+			experts: await this._countFiles(URI.joinPath(root, 'Experts')),
+			indicators: await this._countFiles(URI.joinPath(root, 'Indicators')),
+			scripts: await this._countFiles(URI.joinPath(root, 'Scripts')),
+		};
+		const install = await this._resolveTerminalInstall(root, dataDir);
+		const fallbackName = dataDir.path.substring(dataDir.path.lastIndexOf('/') + 1) || root.fsPath;
+		const name = install.installDir ? basename(URI.file(install.installDir)) : fallbackName;
+		return {
+			id: root.toString(),
+			name,
+			kind,
+			root: root.fsPath,
+			dataDir: dataDir.fsPath,
+			...install,
+			counts,
+		};
+	}
+
+	/**
+	 * Best effort resolution of the install folder behind a manually picked MQL
+	 * folder: the `origin.txt` MetaTrader writes next to its data folder points
+	 * at the install (`C:\Program Files\...` inside the same Wine prefix, or a
+	 * `Z:` path for a portable prefix). Returns an empty object when it cannot be
+	 * proven, in which case the agent's own detection is used.
+	 */
+	private async _resolveTerminalInstall(root: URI, dataDir: URI): Promise<Partial<IDquantTerminal>> {
+		const prefix = this._winePrefixForPath(root);
+		const candidates: URI[] = [dataDir];
+		const origin = await this._readTerminalOrigin(dataDir);
+		if (origin) {
+			const zDrive = /^z:\\(.*)$/i.exec(origin);
+			if (zDrive?.[1]) {
+				candidates.push(URI.file(`/${zDrive[1].replace(/\\/g, '/')}`));
+			} else {
+				const relative = origin.replace(/^[a-zA-Z]:[\\/]/, '').replace(/\\/g, '/');
+				if (prefix) {
+					candidates.push(URI.joinPath(prefix, 'drive_c', ...relative.split('/').filter(Boolean)));
+				} else if (isWindows) {
+					candidates.push(URI.file(origin));
+				}
+			}
+		}
+
+		for (const candidate of candidates) {
+			if (!await this._isDirectory(candidate)) {
+				continue;
+			}
+			const files = await this._childFiles(candidate);
+			const metaeditor = files.get('metaeditor64.exe') ?? files.get('metaeditor.exe');
+			const terminal = files.get('terminal64.exe') ?? files.get('terminal.exe');
+			const tester = files.get('metatester64.exe') ?? files.get('metatester.exe');
+			if (!metaeditor && !terminal && !tester) {
+				continue;
+			}
+			return {
+				installDir: candidate.fsPath,
+				metaeditorPath: metaeditor?.fsPath,
+				terminalPath: terminal?.fsPath,
+				testerPath: tester?.fsPath,
+				...(prefix ? { winePrefix: prefix.fsPath } : {}),
+			};
+		}
+		return {};
+	}
+
+	/** Wine prefix containing `resource` (the parent of its `drive_c`). */
+	private _winePrefixForPath(resource: URI): URI | undefined {
+		if (isWindows) {
+			return undefined;
+		}
+		let current = resource;
+		for (let depth = 0; depth < 8; depth++) {
+			if (basename(current).toLowerCase() === 'drive_c') {
+				return dirname(current);
+			}
+			const parent = dirname(current);
+			if (parent.path === current.path) {
+				return undefined;
+			}
+			current = parent;
+		}
+		return undefined;
+	}
+
+	private async _readTerminalOrigin(dataDir: URI): Promise<string | undefined> {
+		try {
+			const content = await this.fileService.readFile(URI.joinPath(dataDir, 'origin.txt'));
+			const origin = content.value.toString().replace(/^\uFEFF/, '').trim();
+			return origin || undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private async _childFiles(resource: URI): Promise<Map<string, URI>> {
+		const files = new Map<string, URI>();
+		try {
+			const stat = await this.fileService.resolve(resource, { resolveMetadata: false });
+			for (const child of stat.children ?? []) {
+				if (!child.isDirectory) {
+					files.set(basename(child.resource).toLowerCase(), child.resource);
+				}
+			}
+		} catch {
+			// Missing or unreadable folder: no executables.
+		}
+		return files;
+	}
+
+	private async _isDirectory(resource: URI): Promise<boolean> {
+		try {
+			return (await this.fileService.resolve(resource, { resolveMetadata: false })).isDirectory;
+		} catch {
+			return false;
+		}
+	}
+
+	private async _countFiles(resource: URI): Promise<number> {
+		try {
+			const stat = await this.fileService.resolve(resource, { resolveMetadata: false });
+			return stat.children?.filter(child => !child.isDirectory).length ?? 0;
+		} catch {
+			return 0;
+		}
 	}
 
 	/**
@@ -1089,7 +1269,7 @@ export class NewChatWidget extends Disposable {
 	 * and stores the profile on that session only.
 	 */
 	private async _createDquantSession(selection: IDquantWelcomeResult): Promise<boolean> {
-		const folderUri = await this._resolveDquantWorkspaceFolder();
+		const folderUri = selection.terminal ? URI.file(selection.terminal.root) : await this._resolveDquantWorkspaceFolder();
 		if (!folderUri) {
 			this._dquantWelcome?.setStatus(localize('dquant.welcome.noWorkspace', "Не удалось определить рабочую папку для проекта. Выберите папку в списке рабочей области и попробуйте снова."), 'error');
 			return false;
@@ -1110,6 +1290,9 @@ export class NewChatWidget extends Disposable {
 		// so another session created later cannot change it.
 		this.dquantSessionLanguageService.setProjectName(created.sessionId, selection.name);
 		this.dquantSessionLanguageService.setLanguage(created.sessionId, selection.language);
+		if (selection.terminal) {
+			this.dquantSessionLanguageService.setTerminalProfile(created.sessionId, toDquantTerminalProfile(selection.terminal));
+		}
 
 		// Show the project name right away; the backend title follows the first
 		// message and the DQuant contribution re-applies the name afterwards.
@@ -1120,6 +1303,24 @@ export class NewChatWidget extends Disposable {
 		const active = this.sessionsService.activeSession.get();
 		if (active?.sessionId === created.sessionId) {
 			this.setChat(active.mainChat.get());
+		}
+		// Bring the terminal's Experts/Indicators/Scripts into view without
+		// stealing focus from the composer. The workspace folder reaches the
+		// workbench on the next layout pass, so wait a tick before opening the
+		// view (otherwise the container has no view registered yet).
+		if (selection.terminal) {
+			const openFiles = () => {
+				if (this._store.isDisposed) {
+					return;
+				}
+				this.viewsService.openViewContainer(SESSIONS_FILES_CONTAINER_ID, false).catch(error => {
+					this.logService.trace('[DQuant] Could not open the Files view', error);
+				});
+			};
+			const host = this._chatWidgetContent;
+			if (host) {
+				dom.getWindow(host).setTimeout(openFiles, 100);
+			}
 		}
 		this._widget.focusInput();
 		return true;
@@ -1668,16 +1869,20 @@ export class NewChatWidget extends Disposable {
 			const previous = this.sessionsService.activeSession.get();
 			const language = previous ? this.dquantSessionLanguageService.getLanguage(previous.sessionId) : undefined;
 			const projectName = previous ? this.dquantSessionLanguageService.getProjectName(previous.sessionId) : undefined;
+			const terminalProfile = previous ? this.dquantSessionLanguageService.getTerminalProfile(previous.sessionId) : undefined;
 
 			this._createNewSession(folderUri);
 
 			// Switching the draft's folder replaces the session object. Carry the
-			// DQuant profile over so the user does not lose the language chosen on
-			// the welcome screen.
+			// DQuant profile over so the user does not lose the language or the
+			// terminal chosen on the welcome screen.
 			const next = this.sessionsService.activeSession.get();
 			if (language && projectName && next && next.sessionId !== previous?.sessionId) {
 				this.dquantSessionLanguageService.setProjectName(next.sessionId, projectName);
 				this.dquantSessionLanguageService.setLanguage(next.sessionId, language);
+				if (terminalProfile) {
+					this.dquantSessionLanguageService.setTerminalProfile(next.sessionId, terminalProfile);
+				}
 				this._dquantCreatedSessionId = next.sessionId;
 				const titled = next as ISession & { setTitle?(title: string): void };
 				titled.setTitle?.(projectName);

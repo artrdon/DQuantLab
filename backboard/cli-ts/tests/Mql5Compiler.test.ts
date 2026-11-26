@@ -76,14 +76,36 @@ describe("compile_mql5 registration", () => {
 		expect(result.execution?.failureCategory).toBe("missing_path");
 	});
 
-	it("rejects non-MQL5 files", async () => {
+	it("rejects files that are neither MQL4 nor MQL5", async () => {
 		const result = await compileMql5File({
-			filePath: "expert.mq4",
+			filePath: "expert.txt",
 			cwd: process.cwd(),
 			signal: abortSignal(),
 		});
 		expect(result.success).toBe(false);
 		expect(result.failureCategory).toBe("invalid_argument");
+	});
+
+	it("accepts an .mq4 source (MQL4 terminal)", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "mql4-source-"));
+		try {
+			const source = join(directory, "Expert.mq4");
+			await writeFile(source, "int start() { return 0; }\n");
+			const result = await compileMql5File({
+				filePath: source,
+				cwd: directory,
+				signal: abortSignal(),
+				discoveryOverrides: {
+					metaEditorPath: "/definitely/not/installed/MetaEditor.exe",
+					autoDetect: false,
+				},
+			});
+			// The extension is accepted, so the failure is about the compiler,
+			// not about the file type.
+			expect(result.failureCategory).not.toBe("invalid_argument");
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
 	});
 
 	it("reports an unavailable compiler without spawning a process", async () => {

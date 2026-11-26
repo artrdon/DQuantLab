@@ -38,6 +38,7 @@ import { IAgentHostGitService, META_DIFF_BASE_BRANCH } from '../agentHostGitServ
 import { BYOK_BASE_URL_ARG, BYOK_COMMANDS, BYOK_GENERATION_ARG, BYOK_KEY_ARG, BYOK_MODEL_ARG, BYOK_PROVIDER_ARG, BYOK_PROVIDERS, byokProviderDefinition, type ByokProviderId, isByokProviderId, isKeyBilledProvider, keyBilledProviderId, parseBillingRoute, routeProviderFamily, subscriptionPlanOfModelId, validateProviderConfig, vendorOfProvider } from '../../common/byokProviders.js';
 import { BACKBOARD_ACCESS_FULL, BACKBOARD_ACCESS_MANUAL, BACKBOARD_MODE_PLAN, BUNDLED_CHATGPT_SUBSCRIPTION_MODELS, BUNDLED_CLAUDE_SUBSCRIPTION_MODELS, type BridgeModel, backboardAccessSystemContext, backboardModelInfos, backboardMultitaskSystemContext, bridgeConfig, createBackboardTurnSettings, fallbackModel, isBridgeModel, resolveBackboardSessionConfig } from './backboardRuntimeShared.js';
 import { buildDquantAgentContext } from '../dquant/dquantAgentContext.js';
+import { readDquantTerminalProfile } from '../../common/dquant/dquantSessionMetadata.js';
 import { ensureBackboardGuestKey } from './backboardGuest.js';
 
 /** cli-ts tool name excluded from the turn when Web Search is toggled off. */
@@ -2962,6 +2963,7 @@ export class CliTsAgent extends Disposable implements IAgent {
 			sessionId: session.sessionId,
 			workingDirectory: workingDirectory?.fsPath,
 			extraPathDirs: rgDir ? [rgDir] : undefined,
+			env: this._dquantSessionEnv(session),
 			onEvent: event => this._handleAgentEvent(session, event),
 			onExit: () => {
 				session.pendingInputs.clear();
@@ -2991,6 +2993,37 @@ export class CliTsAgent extends Disposable implements IAgent {
 		});
 		session.proc = proc;
 		return proc;
+	}
+
+	/**
+	 * Terminal paths for the agent runtime. The runtime's MQL tools read these
+	 * environment variables, so `compile_mql5` and `test_mql_strategy` always use
+	 * the terminal the session was created from instead of guessing one.
+	 */
+	private _dquantSessionEnv(session: CliTsSession): Record<string, string> | undefined {
+		const live = this._configurationService.getSessionConfigValues(session.sessionUri.toString());
+		// A restored session can report its config only after it is opened; the
+		// process may be warmed earlier, so fall back to the session's own copy.
+		const values = live ?? session.config ?? undefined;
+		const terminal = readDquantTerminalProfile(values);
+		if (!terminal) {
+			return undefined;
+		}
+		const env: Record<string, string> = {};
+		const set = (name: string, value: string | undefined): void => {
+			if (value) {
+				env[name] = value;
+			}
+		};
+		set('DQUANT_MQL_LANGUAGE', terminal.kind);
+		set('DQUANT_TERMINAL_ROOT', terminal.root);
+		set('DQUANT_TERMINAL_DATA_DIR', terminal.dataDir);
+		set('DQUANT_TERMINAL_PATH', terminal.terminalPath);
+		set('DQUANT_TESTER_PATH', terminal.testerPath);
+		set('DQUANT_METAEDITOR_PATH', terminal.metaeditorPath);
+		set('DQUANT_WINE_PREFIX', terminal.winePrefix);
+		set('DQUANT_WINE_PATH', terminal.winePath);
+		return Object.keys(env).length > 0 ? env : undefined;
 	}
 
 	// ---- MCP servers pushed by the IDE -------------------------------------

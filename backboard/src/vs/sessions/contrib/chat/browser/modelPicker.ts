@@ -25,6 +25,7 @@ import { IActiveSession } from '../../../services/sessions/common/sessionsManage
 import { INewChatModelPickerService } from './newChatModelPicker.js';
 import { reportNewChatPickerClosed } from './newChatPickerTelemetry.js';
 import { IAgentCliSetupService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentCliSetup.js';
+import { LAST_USED_MODEL_STORAGE_KEY, pickRememberedModel } from '../../../common/modelPickerMemory.js';
 
 /**
  * Returns the core model-picker storage key for a provider/session-type pair.
@@ -117,13 +118,20 @@ export class ModelPicker extends Disposable {
 			currentModel: this._currentModel,
 			setModel: (model: ILanguageModelChatMetadataAndIdentifier) => {
 				const previousModel = this._currentModel.get();
+				// Only a real pick is remembered. Restoring a model for a session
+				// (or seeding a default) is an internal set and must not overwrite
+				// the user's remembered choice.
+				const rememberChoice = !this._settingModelInternally;
 				this._currentModel.set(model, undefined);
 				const session = this._session.get();
 				if (session) {
-					this._storageService.store(modelPickerStorageKey(session.providerId, session.sessionType), model.identifier, StorageScope.PROFILE, StorageTarget.MACHINE);
+					if (rememberChoice) {
+						this._storageService.store(modelPickerStorageKey(session.providerId, session.sessionType), model.identifier, StorageScope.PROFILE, StorageTarget.MACHINE);
+						this._storageService.store(LAST_USED_MODEL_STORAGE_KEY, model.identifier, StorageScope.PROFILE, StorageTarget.MACHINE);
+					}
 					this._sessionsProvidersService.getProvider(session.providerId)?.setModel(session.sessionId, model.identifier);
 				}
-				if (!this._settingModelInternally) {
+				if (rememberChoice) {
 					reportNewChatPickerClosed(this._telemetryService, {
 						id: 'NewChatModelPicker',
 						optionIdBefore: previousModel?.identifier,
@@ -275,8 +283,8 @@ export class ModelPicker extends Disposable {
 
 	private _getFallbackModel(session: ISession | undefined, models: readonly ILanguageModelChatMetadataAndIdentifier[]): ILanguageModelChatMetadataAndIdentifier {
 		const rememberedModelId = session ? this._storageService.get(modelPickerStorageKey(session.providerId, session.sessionType), StorageScope.PROFILE) : undefined;
-		const remembered = rememberedModelId ? models.find(m => m.identifier === rememberedModelId) : undefined;
-		return remembered ?? models[0];
+		const lastUsedModelId = this._storageService.get(LAST_USED_MODEL_STORAGE_KEY, StorageScope.PROFILE);
+		return pickRememberedModel(models, [rememberedModelId, lastUsedModelId]) ?? models[0];
 	}
 
 	render(container: HTMLElement): void {

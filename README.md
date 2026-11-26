@@ -26,14 +26,29 @@ A session created for MQL5 stays MQL5 when you switch back to it. Sessions creat
 ## Features
 
 - **Language-bound sessions:** MQL4 or MQL5 chosen once per session, restored with the session, and never shared with other sessions.
+- **Terminal-bound projects:** the welcome screen lists every MetaTrader terminal found on the machine. Picking one creates the session in that terminal's own `MQL5`/`MQL4` folder, so experts, indicators and scripts are written where the terminal loads them — nothing has to be copied afterwards, and the session uses that terminal's compiler and tester.
+- **Last used model is remembered:** the model picker stores the selection in the app profile, so a new window, a new session or a restart starts on the model you used last instead of falling back to the first entry.
 - **Reference-first agent instructions:** the agent is told to check the official MQL4/MQL5 reference (docs.mql4.com, mql5.com/en/docs) before writing API calls, and not to invent functions, constants or signatures.
 - **AI coding agents:** agents read, write and run code in your project, with checkpoints you can rewind and a review panel for every change.
 - **Bring your own key (BYOK):** OpenAI, Anthropic, Google Gemini, xAI Grok, OpenRouter or any OpenAI-compatible endpoint, stored in your OS keychain.
 - **Bring your own subscription (BYOS):** run agents on your Claude Pro/Max or ChatGPT Plus/Pro plan.
 - **Hosted models:** Claude, GPT, Gemini, Kimi, DeepSeek, Qwen, GLM and more from one model picker.
 - **Parallel agent sessions:** organize work by project, branch and session; run agents side by side in isolated git worktrees.
-- **Real MQL5 compilation:** the agent compiles `.mq5` files with the MetaTrader 5 MetaEditor64 you already installed (through Wine on Linux and macOS), reads the real errors and warnings with line numbers, fixes the file and compiles again.
+- **Real MQL compilation:** the agent compiles `.mq5` files with MetaTrader 5 `MetaEditor64.exe` and `.mq4` files with MetaTrader 4 `MetaEditor.exe` (through Wine on Linux and macOS), reads the real errors and warnings with line numbers, fixes the file and compiles again.
+- **Backtests, not just compiles:** after compiling an Expert Advisor the agent can call the strategy tester (`test_mql_strategy`), which launches that session's terminal with a generated `[Tester]` config, waits for the report and returns trades, profit, drawdown and profit factor.
 - **A real editor:** the Code - OSS editing experience with files, terminals, debugging and extensions, in the same window.
+
+### Terminals and the agent tools
+
+The welcome screen scans the usual Wine/CrossOver prefixes on Linux and macOS and the program-files/AppData roots on Windows for MetaTrader terminals. For each one it resolves:
+
+- the MQL folder the session works in (`.../MQL5` or `.../MQL4`),
+- the data folder (`AppData/Roaming/MetaQuotes/Terminal/<id>`, or the portable install folder),
+- `MetaEditor*.exe`, `terminal*.exe` and `metatester*.exe`,
+- the Wine prefix (Linux/macOS).
+
+Those paths are stored on the session and passed to the agent runtime as `DQUANT_METAEDITOR_PATH`, `DQUANT_TERMINAL_PATH`, `DQUANT_TESTER_PATH`, `DQUANT_TERMINAL_DATA_DIR`, `DQUANT_WINE_PREFIX` and `DQUANT_WINE_PATH`, so the tools always use the selected terminal. A terminal can be added manually from the welcome screen when detection misses it.
+
 
 ### MQL5 compiler
 

@@ -267,6 +267,12 @@ export interface CliTsServeProcessOptions {
 	readonly workingDirectory?: string;
 	/** Extra directories prepended to the child's PATH (e.g. bundled ripgrep). */
 	readonly extraPathDirs?: readonly string[];
+	/**
+	 * Extra environment for this session's runtime, merged after the host
+	 * environment. Used for the per-session MetaTrader terminal paths that the
+	 * MQL tools read (`DQUANT_METAEDITOR_PATH`, `DQUANT_WINE_PREFIX`, ...).
+	 */
+	readonly env?: Readonly<Record<string, string>>;
 	/** Receives every `source: 'client'` agent event streamed by the process. */
 	readonly onEvent: (event: CliTsAgentEvent) => void;
 	/** Called once when the process exits (for any reason). */
@@ -738,7 +744,14 @@ export class CliTsServeProcess extends Disposable {
 	 *  3. Dev fallback: `<resolved bun> run <appRoot>/cli-ts/src/entrypoints/cli.tsx`.
 	 */
 	private resolveCliTsInvocation(): CliTsInvocation {
-		return resolveCliTsInvocation(this.logService);
+		const invocation = resolveCliTsInvocation(this.logService);
+		if (!this.options.env || Object.keys(this.options.env).length === 0) {
+			return invocation;
+		}
+		// The per-session env is part of the invocation identity, so changing it
+		// (e.g. picking a different terminal) restarts the runtime instead of
+		// keeping a process that still points at the previous one.
+		return { ...invocation, env: { ...invocation.env, ...this.options.env } };
 	}
 }
 

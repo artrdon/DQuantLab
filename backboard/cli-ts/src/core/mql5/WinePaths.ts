@@ -3,9 +3,12 @@ import {
 	accessSync,
 	constants,
 	existsSync,
+	lstatSync,
 	readdirSync,
 	realpathSync,
 	statSync,
+	symlinkSync,
+	unlinkSync,
 } from "node:fs";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 
@@ -307,7 +310,111 @@ export async function toShortWindowsPath(
 	}
 }
 
-/** Environment for Wine children: quiet, deterministic, prefix-bound. */
+/**
+ * A temporary `dosdevices/<letter>:` mapping created for one command. Wine
+ * resolves it like a normal drive, so a directory whose path contains spaces or
+ * non-ASCII characters can still be passed to a Windows tool as `X:\file`.
+ */
+export interface TemporaryDriveMapping {
+	/** Lower-case drive letter, e.g. `x`. */
+	readonly drive: string;
+	/** Native path of the `dosdevices/x:` symlink. */
+	readonly linkPath: string;
+}
+
+export interface ResolvedWindowsDirectory {
+	/** Windows directory path without a trailing separator (e.g. `X:`). */
+	readonly windowsPath: string;
+	readonly temporaryDrive?: TemporaryDriveMapping;
+}
+
+const MAPPING_DRIVE_CANDIDATES = [
+	"x",
+	"y",
+	"w",
+	"v",
+	"u",
+	"t",
+	"s",
+	"r",
+	"q",
+	"p",
+];
+
+/**
+ * Resolves a POSIX directory to a Windows path Wine can pass to an ANSI command
+ * line.
+ *
+ * Order: the prefix's own mapping when it is printable ASCII, then the 8.3
+ * short path, and finally a temporary drive letter. The last one is what makes
+ * `C:\Program Files\...` work: `winepath -s` returns the long path there (no
+ * short names are generated for that directory), and the spaces are lost on the
+ * ANSI command line.
+ */
+export async function resolveWindowsDirectoryPath(options: {
+	directory: string;
+	prefix: string;
+	wineBinary: string;
+	env: NodeJS.ProcessEnv;
+	signal?: AbortSignal;
+}): Promise<ResolvedWindowsDirectory | undefined> {
+	const direct = unixToWindowsPath(options.directory, options.prefix);
+	if (isWineArgumentSafe(direct)) {
+		return { windowsPath: direct };
+	}
+
+	const context: WineRunContext = {
+		wineBinary: options.wineBinary,
+		winePrefix: options.prefix,
+		env: wineEnvironment(options.env, options.prefix),
+	};
+	const shortPath = await toShortWindowsPath(
+		options.directory,
+		context,
+		options.signal,
+	);
+	if (shortPath && isWineArgumentSafe(shortPath)) {
+		return { windowsPath: shortPath };
+	}
+
+	const dosDevices = join(options.prefix, "dosdevices");
+	for (const drive of MAPPING_DRIVE_CANDIDATES) {
+		const linkPath = join(dosDevices, `${drive}:`);
+		try {
+			// `lstatSync` sees dangling symlinks too; any existing entry means the
+			// letter is taken by the prefix.
+			lstatSync(linkPath);
+			continue;
+		} catch {
+			// Free letter.
+		}
+		try {
+			symlinkSync(options.directory, linkPath, "dir");
+		} catch {
+			continue;
+		}
+		return {
+			windowsPath: `${drive.toUpperCase()}:`,
+			temporaryDrive: { drive, linkPath },
+		};
+	}
+	return undefined;
+}
+
+/** Removes a temporary drive mapping; never throws. */
+export function removeTemporaryDriveMapping(
+	linkPath: string | undefined,
+): void {
+	if (!linkPath) {
+		return;
+	}
+	try {
+		unlinkSync(linkPath);
+	} catch {
+		// Already gone or never created.
+	}
+}
+
 export function wineEnvironment(
 	env: NodeJS.ProcessEnv,
 	winePrefix: string,

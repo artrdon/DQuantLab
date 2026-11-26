@@ -79,6 +79,137 @@
 	gap: 12px;
 }
 
+/* ---------------------------------------------------------------------------
+ * Terminal cards (one card per detected MetaTrader installation)
+ * ------------------------------------------------------------------------- */
+
+.dquant-terminal-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	gap: 12px;
+}
+
+.dquant-terminal-card {
+	appearance: none;
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	min-height: 96px;
+	padding: 14px 16px;
+	box-sizing: border-box;
+	text-align: left;
+	cursor: pointer;
+	border-radius: 10px;
+	border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder, rgba(128, 128, 128, 0.35)));
+	background: var(--vscode-editorWidget-background);
+	color: var(--vscode-foreground);
+	transition: background-color 100ms ease, border-color 100ms ease;
+}
+
+.dquant-terminal-card:hover:not(:disabled) {
+	background: var(--vscode-list-hoverBackground);
+	border-color: var(--vscode-focusBorder);
+}
+
+.dquant-terminal-card:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}
+
+.dquant-terminal-card:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.dquant-terminal-card-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.dquant-terminal-card-badge {
+	flex: 0 0 auto;
+	padding: 1px 7px;
+	border-radius: 999px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	background: var(--vscode-badge-background);
+	color: var(--vscode-badge-foreground);
+}
+
+.dquant-terminal-card-title {
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 18px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dquant-terminal-card-path {
+	font-size: 11px;
+	line-height: 15px;
+	color: var(--vscode-descriptionForeground);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	direction: rtl;
+	text-align: left;
+}
+
+.dquant-terminal-card-summary {
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.dquant-welcome-terminal-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	justify-content: center;
+}
+
+.dquant-welcome-link {
+	appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--vscode-textLink-foreground);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.dquant-welcome-link:hover:not(:disabled) {
+	background: var(--vscode-toolbar-hoverBackground);
+}
+
+.dquant-welcome-link:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.dquant-welcome-skip {
+	align-self: center;
+	color: var(--vscode-descriptionForeground);
+}
+
+.dquant-welcome-summary-terminal {
+	font-weight: 600;
+	color: var(--vscode-foreground);
+	max-width: 280px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .dquant-language-card {
 	position: relative;
 	appearance: none;
@@ -352,6 +483,13 @@
 .dquant-session-language-chip:hover {
 	background: var(--vscode-toolbar-hoverBackground);
 	color: var(--vscode-foreground);
+}
+
+.dquant-session-language-chip:disabled {
+	cursor: default;
+	opacity: 0.9;
+	background: transparent;
+	color: var(--vscode-descriptionForeground);
 }
 
 .dquant-session-language-chip.unset {

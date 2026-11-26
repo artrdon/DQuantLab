@@ -490,4 +490,5 @@ import './contrib/policyBlocked/browser/policyBlocked.contribution.js';
 import './contrib/dquant/browser/dquant.contribution.js';
 
 import './services/sessions/browser/sessionsManagementService.js';
+import './services/dquant/browser/dquantTerminalDiscoveryService.js';
 //#endregion

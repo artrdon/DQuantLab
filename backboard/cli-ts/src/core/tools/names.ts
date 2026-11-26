@@ -12,6 +12,7 @@ const BUILTIN_AGENT_NAMES: Record<string, string> = {
 	AskUser: "ask_user",
 	TodoWrite: "todo_write",
 	CompileMql5: "compile_mql5",
+	TestMqlStrategy: "test_mql_strategy",
 	Computer: "computer",
 	Browser: "browser",
 	Agent: "agent",

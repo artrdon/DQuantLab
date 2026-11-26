@@ -61,6 +61,7 @@ import { FindSkillTool } from "./FindSkillTool.tsx";
 import { GlobTool } from "./GlobTool.tsx";
 import { GrepTool } from "./GrepTool.tsx";
 import { ReadTool } from "./ReadTool.tsx";
+import { TestMqlStrategyTool } from "./TestMqlStrategyTool.tsx";
 import { TodoWriteTool } from "./TodoWriteTool.tsx";
 import { WebSearchTool } from "./WebSearchTool.tsx";
 import { WriteTool } from "./WriteTool.tsx";
@@ -79,6 +80,7 @@ function createBaseTools(): Tool[] {
 		new AskUserTool(),
 		new TodoWriteTool(),
 		new CompileMql5Tool(),
+		new TestMqlStrategyTool(),
 		new ComputerTool(),
 		new BrowserTool(),
 	];

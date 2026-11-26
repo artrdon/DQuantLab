@@ -108,6 +108,22 @@ MQL5 code in this session, and never mix the two APIs in one file.
   `IsDemo()`, `AccountNumber()`, `AccountBalance()`, `AccountEquity()`,
   `AccountFreeMargin()`, `AccountCurrency()`.
 
+## Compiler and tester feedback loop (compile_mql5 / test_mql_strategy)
+
+After creating or editing a `.mq4` file in this session, compile it with the
+`compile_mql5` tool before you report the work as done. It accepts `.mq4` files
+and runs the MetaEditor of this session's own MetaTrader 4 terminal through Wine
+on Linux and macOS, returning the real diagnostics with line and column numbers.
+
+- `success` is true only when the compiler log reports 0 errors and a new `.ex4`
+  was written by this run. Fix every error and compile again.
+- Do not run MetaEditor through `Execute` and do not install MetaQuotes binaries.
+  If the compiler is unavailable, say what is missing.
+
+A clean compile is **not** proof that the strategy works. For Expert Advisors,
+run `test_mql_strategy` with the compiled `.ex4`, the symbol, the timeframe and a
+date range, then report the metrics it returns. Never invent backtest numbers.
+
 ## What good MQL4 in this session looks like
 
 - Compiles without warnings in MetaEditor 4.

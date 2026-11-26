@@ -7,7 +7,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
-import { DQUANT_LANGUAGE_CONFIG_KEY, DQUANT_PROJECT_NAME_CONFIG_KEY, DQUANT_PROJECT_TITLE_APPLIED_CONFIG_KEY, DquantLanguage, parseDquantLanguage } from '../../../../platform/agentHost/common/dquant/dquantSessionMetadata.js';
+import { DQUANT_LANGUAGE_CONFIG_KEY, DQUANT_METAEDITOR_CONFIG_KEY, DQUANT_PROJECT_NAME_CONFIG_KEY, DQUANT_PROJECT_TITLE_APPLIED_CONFIG_KEY, DQUANT_TERMINAL_BINARY_CONFIG_KEY, DQUANT_TERMINAL_DATA_CONFIG_KEY, DQUANT_TERMINAL_INSTALL_CONFIG_KEY, DQUANT_TERMINAL_KIND_CONFIG_KEY, DQUANT_TERMINAL_NAME_CONFIG_KEY, DQUANT_TERMINAL_ROOT_CONFIG_KEY, DQUANT_TESTER_BINARY_CONFIG_KEY, DQUANT_WINE_PATH_CONFIG_KEY, DQUANT_WINE_PREFIX_CONFIG_KEY, DquantLanguage, IDquantTerminalProfile, parseDquantLanguage, readDquantTerminalProfile } from '../../../../platform/agentHost/common/dquant/dquantSessionMetadata.js';
 import { IAgentHostSessionsProvider, isAgentHostProvider } from '../../../common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
 import { ISessionsProvidersService } from '../../sessions/browser/sessionsProvidersService.js';
@@ -37,10 +37,14 @@ export interface IDquantSessionLanguageService {
 	isProjectTitleApplied(sessionId: string): boolean;
 	/** Whether the session belongs to an agent-host provider that can carry a profile. */
 	isSupported(sessionId: string): boolean;
+	/** MetaTrader terminal the session was created from, when known. */
+	getTerminalProfile(sessionId: string): IDquantTerminalProfile | undefined;
 	/** Binds the session to a language. */
 	setLanguage(sessionId: string, language: DquantLanguage): void;
 	/** Stores the project name on the session. */
 	setProjectName(sessionId: string, name: string): void;
+	/** Stores the MetaTrader terminal the session works in. */
+	setTerminalProfile(sessionId: string, profile: IDquantTerminalProfile): void;
 	/** Marks the project name as already applied to the session title. */
 	markProjectTitleApplied(sessionId: string): void;
 }
@@ -80,8 +84,30 @@ class DquantSessionLanguageService extends Disposable implements IDquantSessionL
 		return !!this._providerFor(sessionId);
 	}
 
+	getTerminalProfile(sessionId: string): IDquantTerminalProfile | undefined {
+		return readDquantTerminalProfile(this._providerFor(sessionId)?.getSessionConfig(sessionId)?.values);
+	}
+
 	setLanguage(sessionId: string, language: DquantLanguage): void {
 		this._setValue(sessionId, DQUANT_LANGUAGE_CONFIG_KEY, language);
+	}
+
+	setTerminalProfile(sessionId: string, profile: IDquantTerminalProfile): void {
+		const values: [string, string | undefined][] = [
+			[DQUANT_TERMINAL_NAME_CONFIG_KEY, profile.name],
+			[DQUANT_TERMINAL_KIND_CONFIG_KEY, profile.kind],
+			[DQUANT_TERMINAL_ROOT_CONFIG_KEY, profile.root],
+			[DQUANT_TERMINAL_DATA_CONFIG_KEY, profile.dataDir],
+			[DQUANT_TERMINAL_INSTALL_CONFIG_KEY, profile.installDir],
+			[DQUANT_METAEDITOR_CONFIG_KEY, profile.metaeditorPath],
+			[DQUANT_TERMINAL_BINARY_CONFIG_KEY, profile.terminalPath],
+			[DQUANT_TESTER_BINARY_CONFIG_KEY, profile.testerPath],
+			[DQUANT_WINE_PREFIX_CONFIG_KEY, profile.winePrefix],
+			[DQUANT_WINE_PATH_CONFIG_KEY, profile.winePath],
+		];
+		for (const [key, value] of values) {
+			this._setValue(sessionId, key, value);
+		}
 	}
 
 	setProjectName(sessionId: string, name: string): void {
@@ -95,14 +121,14 @@ class DquantSessionLanguageService extends Disposable implements IDquantSessionL
 		this._setValue(sessionId, DQUANT_PROJECT_TITLE_APPLIED_CONFIG_KEY, 'true');
 	}
 
-	private _setValue(sessionId: string, property: string, value: string): void {
+	private _setValue(sessionId: string, property: string, value: string | undefined): void {
 		const provider = this._providerFor(sessionId);
 		if (!provider) {
 			return;
 		}
 		if (provider.setSessionMetadataValue) {
 			provider.setSessionMetadataValue(sessionId, property, value);
-		} else {
+		} else if (value !== undefined) {
 			// Providers that predate the metadata API can still take the value on
 			// a draft; a running session simply keeps its previous profile.
 			void provider.setSessionConfigValue(sessionId, property, value);

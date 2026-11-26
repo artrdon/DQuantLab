@@ -17,6 +17,7 @@ import { fetchUrl } from "../../../tools/fetchUrl.tsx";
 import { glob } from "../../../tools/glob.tsx";
 import { grep } from "../../../tools/grep.tsx";
 import { read } from "../../../tools/read.tsx";
+import { testMqlStrategy } from "../../../tools/testMqlStrategy.tsx";
 import { todoWrite } from "../../../tools/todoWrite.tsx";
 import { webSearch } from "../../../tools/webSearch.tsx";
 import { write } from "../../../tools/write.tsx";
@@ -35,6 +36,7 @@ export const toolPrompts: Record<string, PromptModule> = {
 	ask_user: askUser,
 	todo_write: todoWrite,
 	compile_mql5: compileMql5,
+	test_mql_strategy: testMqlStrategy,
 	computer,
 	browser,
 	agent,

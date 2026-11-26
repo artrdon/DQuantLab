@@ -5,7 +5,7 @@
 
 import * as fs from 'fs';
 import { FileAccess } from '../../../../base/common/network.js';
-import { DQUANT_LANGUAGE_CONFIG_KEY, DQUANT_PROJECT_NAME_CONFIG_KEY, DquantLanguage, dquantLanguageLabel, parseDquantLanguage } from '../../common/dquant/dquantSessionMetadata.js';
+import { DQUANT_LANGUAGE_CONFIG_KEY, DQUANT_PROJECT_NAME_CONFIG_KEY, DquantLanguage, dquantLanguageLabel, parseDquantLanguage, readDquantTerminalProfile } from '../../common/dquant/dquantSessionMetadata.js';
 
 /**
  * Upper bound for the whole DQuant block injected into the runtime system
@@ -116,6 +116,22 @@ export function buildDquantAgentContext(
 		...(projectName ? [`- Project: ${projectName}.`] : []),
 	].join('\n'));
 
+	const terminal = readDquantTerminalProfile(storedConfig);
+	if (terminal) {
+		parts.push(buildTerminalSection(terminal, label));
+	}
+
+	parts.push([
+		'## Strategy testing (test_mql_strategy)',
+		'',
+		'Compilation proves that the code is syntactically valid; it does not prove that the strategy trades correctly. After a successful compile of an Expert Advisor that the user asked you to build or change, run the official strategy tester with the `test_mql_strategy` tool and report the real result:',
+		'',
+		'- Pass the compiled `.ex5` / `.ex4` path (relative to the session working directory, e.g. `Experts/MyExpert.ex5`), the symbol, the timeframe and the date range. Ask the user which symbol/period to use when the request does not specify one; use a recent 6–12 month range otherwise.',
+		'- The tool launches the terminal of this session (`terminal64.exe /config:...`, through Wine on Linux and macOS), waits for the report and returns the metrics it could read plus the report and tester-log paths.',
+		'- If `success` is false, read the message and the tester log. A common cause is that MetaTrader is already running with the same data folder: tell the user to close the terminal and retry. Do not claim the strategy was tested when no report was produced.',
+		'- When the test succeeds, summarise trades, profit, drawdown and profit factor, and state clearly that a backtest is not a guarantee of future results.',
+	].join('\n'));
+
 	parts.push([
 		`## ${label} documentation lookup (mandatory)`,
 		'',
@@ -134,6 +150,33 @@ export function buildDquantAgentContext(
 	}
 
 	return truncate(parts.join('\n\n'), MAX_CONTEXT_CHARS);
+}
+
+/**
+ * Describes the MetaTrader terminal the session was created from. The paths are
+ * passed to the agent runtime as environment variables, so the guidance here
+ * only needs to explain which folder to edit and that nothing must be copied.
+ */
+function buildTerminalSection(terminal: NonNullable<ReturnType<typeof readDquantTerminalProfile>>, label: string): string {
+	const name = terminal.name ?? terminal.root ?? 'MetaTrader';
+	return [
+		'## MetaTrader terminal',
+		'',
+		`This session belongs to the terminal "${name}".`,
+		...(terminal.root
+			? [
+				`- Working folder (session cwd): ${terminal.root}. It already contains \`Experts\`, \`Indicators\`, \`Scripts\` and \`Include\`; create and edit ${label} files directly inside it.`,
+				'- Do not create a separate project copy and do not move or copy files afterwards: the terminal loads them from this folder.',
+			]
+			: []),
+		...(terminal.dataDir ? [`- MetaTrader data folder: ${terminal.dataDir}.`] : []),
+		...(terminal.metaeditorPath ? [`- Compiler: ${terminal.metaeditorPath}.`] : []),
+		...(terminal.terminalPath ? [`- Terminal executable: ${terminal.terminalPath}.`] : []),
+		...(terminal.testerPath ? [`- Strategy tester executable: ${terminal.testerPath}.`] : []),
+		...(terminal.winePrefix ? [`- Wine prefix: ${terminal.winePrefix}.`] : []),
+		'',
+		'The `compile_mql5` and `test_mql_strategy` tools are already configured for this exact terminal. Never point them at another MetaTrader installation.',
+	].join('\n');
 }
 
 function truncate(text: string, maxChars: number): string {

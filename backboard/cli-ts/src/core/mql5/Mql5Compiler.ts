@@ -23,6 +23,8 @@ import {
 import { decodeMql5Log, type Mql5Diagnostic, parseMql5Log } from "./Mql5Log.ts";
 import {
 	isWineArgumentSafe,
+	removeTemporaryDriveMapping,
+	resolveWindowsDirectoryPath,
 	toShortWindowsPath,
 	unixToWindowsPath,
 	type WineRunContext,
@@ -87,6 +89,10 @@ interface CompileTarget {
 	outputBaseName: string;
 	/** Set when an ASCII temporary copy was compiled instead of the source. */
 	temporarySourcePath?: string;
+	/** Windows directory used for both the source and the compiler log. */
+	windowsDirectory: string;
+	/** Temporary `dosdevices` mapping to remove after the run. */
+	temporaryDriveLink?: string;
 }
 
 interface OutputSnapshot {
@@ -192,7 +198,9 @@ function wineRunContext(
 }
 
 function outputBaseName(sourcePath: string): string {
-	return `${basename(sourcePath, extname(sourcePath))}.ex5`;
+	const extension =
+		extname(sourcePath).toLowerCase() === ".mq4" ? ".ex4" : ".ex5";
+	return `${basename(sourcePath, extname(sourcePath))}${extension}`;
 }
 
 function temporaryName(extension: string): string {
@@ -202,8 +210,10 @@ function temporaryName(extension: string): string {
 
 /**
  * Picks the Windows path handed to MetaEditor. Wine's ANSI command line loses
- * spaces and non-ASCII characters, so the 8.3 name is used first and an ASCII
- * copy is compiled only when Wine has no short alias for the long path.
+ * spaces and non-ASCII characters, so the prefix's own path is used when it is
+ * printable ASCII, then the 8.3 name, then a temporary drive letter with an
+ * ASCII copy of the source. The last two are what make `C:\Program Files\...`
+ * (a normal Windows install under Wine) compilable.
  */
 async function prepareCompileTarget(options: {
 	sourcePath: string;
@@ -220,6 +230,7 @@ async function prepareCompileTarget(options: {
 			compileWindowsPath: sourcePath,
 			outputDirectory: sourceDirectory,
 			outputBaseName: outputBaseName(sourcePath),
+			windowsDirectory: sourceDirectory,
 		};
 	}
 
@@ -231,6 +242,7 @@ async function prepareCompileTarget(options: {
 			compileUnixPath: sourcePath,
 			outputDirectory: sourceDirectory,
 			outputBaseName: outputBaseName(sourcePath),
+			windowsDirectory: dirname(direct),
 		};
 	}
 
@@ -242,9 +254,55 @@ async function prepareCompileTarget(options: {
 			compileUnixPath: windowsToUnixPath(shortPath, context.winePrefix),
 			outputDirectory: sourceDirectory,
 			outputBaseName: `${basename(shortPath, extname(shortPath))}.ex5`,
+			windowsDirectory: dirname(shortPath),
 		};
 	}
 
+	// The directory itself has to be addressable without spaces. A temporary
+	// drive letter points at the real folder, so `#include` files next to the
+	// source keep resolving.
+	if (!installation.wineBinary) {
+		return {
+			error: "Wine launcher is missing from the MetaEditor installation",
+		};
+	}
+	const windowsDirectory = await resolveWindowsDirectoryPath({
+		directory: sourceDirectory,
+		prefix: context.winePrefix,
+		wineBinary: installation.wineBinary,
+		env,
+		signal,
+	});
+	if (signal.aborted) {
+		removeTemporaryDriveMapping(windowsDirectory?.temporaryDrive?.linkPath);
+		throw new AbortError();
+	}
+	if (!windowsDirectory) {
+		return {
+			error: `The source directory ${sourceDirectory} cannot be represented as a Wine command-line path. Move the file to an ASCII path or set mql5.winePrefix correctly.`,
+		};
+	}
+	const shared = {
+		outputDirectory: sourceDirectory,
+		windowsDirectory: windowsDirectory.windowsPath,
+		...(windowsDirectory.temporaryDrive
+			? { temporaryDriveLink: windowsDirectory.temporaryDrive.linkPath }
+			: {}),
+	};
+
+	const directFile = `${windowsDirectory.windowsPath}\\${basename(sourcePath)}`;
+	if (isWineArgumentSafe(directFile)) {
+		return {
+			...shared,
+			compileWindowsPath: directFile,
+			compileUnixPath: sourcePath,
+			outputBaseName: outputBaseName(sourcePath),
+		};
+	}
+
+	// The file name itself has spaces or non-ASCII characters: compile an ASCII
+	// copy placed in the same directory so relative includes still work, then
+	// move the produced .ex5 back to the real name.
 	const temporarySourcePath = join(
 		sourceDirectory,
 		temporaryName(extname(sourcePath)),
@@ -252,28 +310,15 @@ async function prepareCompileTarget(options: {
 	try {
 		copyFileSync(sourcePath, temporarySourcePath);
 	} catch (error) {
+		removeTemporaryDriveMapping(windowsDirectory.temporaryDrive?.linkPath);
 		return {
 			error: `Could not prepare an ASCII compile copy of ${sourcePath}: ${errorMessage(error)}`,
 		};
 	}
 
-	const directoryDirect = unixToWindowsPath(
-		sourceDirectory,
-		context.winePrefix,
-	);
-	const directoryWindows = isWineArgumentSafe(directoryDirect)
-		? directoryDirect
-		: await toShortWindowsPath(sourceDirectory, context, signal);
-	if (!directoryWindows) {
-		rmSync(temporarySourcePath, { force: true });
-		return {
-			error: `The source directory ${sourceDirectory} cannot be represented as a Wine command-line path. Move the file to an ASCII path or set mql5.winePrefix correctly.`,
-		};
-	}
-
 	return {
-		compileWindowsPath: `${directoryWindows}\\${basename(temporarySourcePath)}`,
-		outputDirectory: sourceDirectory,
+		...shared,
+		compileWindowsPath: `${windowsDirectory.windowsPath}\\${basename(temporarySourcePath)}`,
 		outputBaseName: `${basename(temporarySourcePath, extname(temporarySourcePath))}.ex5`,
 		temporarySourcePath,
 	};
@@ -281,30 +326,21 @@ async function prepareCompileTarget(options: {
 
 async function prepareLogPath(options: {
 	sourceDirectory: string;
-	installation: MetaEditorInstallation;
-	env: NodeJS.ProcessEnv;
-	homeDir: string;
+	windowsDirectory: string;
 	platform: NodeJS.Platform;
-	signal: AbortSignal;
 }): Promise<{ unixPath: string; windowsPath: string } | { error: string }> {
-	const { sourceDirectory, installation, env, homeDir, platform, signal } =
-		options;
 	const logName = temporaryName(".log");
-	const unixPath = join(sourceDirectory, logName);
-	if (platform === "win32") {
+	const unixPath = join(options.sourceDirectory, logName);
+	if (options.platform === "win32") {
 		return { unixPath, windowsPath: unixPath };
 	}
-	const context = wineRunContext(installation, env, homeDir);
-	const direct = unixToWindowsPath(sourceDirectory, context.winePrefix);
-	const directoryWindows = isWineArgumentSafe(direct)
-		? direct
-		: await toShortWindowsPath(sourceDirectory, context, signal);
-	if (!directoryWindows) {
+	const windowsPath = `${options.windowsDirectory}\\${logName}`;
+	if (!isWineArgumentSafe(windowsPath)) {
 		return {
-			error: `The log directory ${sourceDirectory} cannot be represented as a Wine path. Set mql5.winePrefix or compile a file from an ASCII directory.`,
+			error: `The log path ${windowsPath} cannot be represented as a Wine command-line path. Set mql5.winePrefix or compile a file from an ASCII directory.`,
 		};
 	}
-	return { unixPath, windowsPath: `${directoryWindows}\\${logName}` };
+	return { unixPath, windowsPath };
 }
 
 function runMetaEditor(options: {
@@ -555,8 +591,11 @@ export async function compileMql5File(
 			failureCategory: "invalid_argument",
 		});
 	}
-	if (extname(sourcePath).toLowerCase() !== ".mq5") {
-		return fail(`Expected an .mq5 source file, received ${file}.`, {
+	if (
+		extname(sourcePath).toLowerCase() !== ".mq5" &&
+		extname(sourcePath).toLowerCase() !== ".mq4"
+	) {
+		return fail(`Expected an .mq4 or .mq5 source file, received ${file}.`, {
 			failureCategory: "invalid_argument",
 		});
 	}
@@ -618,22 +657,21 @@ export async function compileMql5File(
 
 	const logTarget = await prepareLogPath({
 		sourceDirectory: dirname(sourcePath),
-		installation,
-		env,
-		homeDir,
+		windowsDirectory: target.windowsDirectory,
 		platform,
-		signal: options.signal,
 	});
 	if ("error" in logTarget) {
 		if (target.temporarySourcePath) {
 			rmSync(target.temporarySourcePath, { force: true });
 		}
+		removeTemporaryDriveMapping(target.temporaryDriveLink);
 		return fail(logTarget.error, { compiler, failureCategory: "execution" });
 	}
 	if (options.signal.aborted) {
 		if (target.temporarySourcePath) {
 			rmSync(target.temporarySourcePath, { force: true });
 		}
+		removeTemporaryDriveMapping(target.temporaryDriveLink);
 		throw new AbortError();
 	}
 
@@ -809,6 +847,7 @@ export async function compileMql5File(
 			rmSync(temporaryLogPath, { force: true });
 			temporaryLogPath = undefined;
 		}
+		removeTemporaryDriveMapping(target.temporaryDriveLink);
 	}
 }
 
