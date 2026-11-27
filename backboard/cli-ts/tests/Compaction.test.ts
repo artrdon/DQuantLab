@@ -130,6 +130,39 @@ describe("Compactor", () => {
 		expect("source" in (unrouted.requests[0] ?? {})).toBe(false);
 	});
 
+	it("sizes the summary against what the system prompt and tools leave", async () => {
+		// A small window and plenty of history: the transcript has to be cut
+		// either way, and reserving the per-request overhead must cut more.
+		const session = () => {
+			const created = new Session("sess_budget");
+			created.setContextLimit(8_000);
+			for (let i = 0; i < 120; i++) {
+				created.addMessage(userMessage(`Question ${i}: ${"q".repeat(300)}`));
+				created.addMessage(assistantMessage(`Answer ${i}: ${"a".repeat(300)}`));
+			}
+			return created;
+		};
+		const wholeWindow = new FakeSummarizer(HANDOFF);
+		await new Compactor({
+			client: wholeWindow as unknown as AgentClient,
+			session: session(),
+			config: config(),
+		}).compact();
+		const withOverhead = new FakeSummarizer(HANDOFF);
+		await new Compactor({
+			client: withOverhead as unknown as AgentClient,
+			session: session(),
+			config: config(),
+			reservedTokens: 4_000,
+		}).compact();
+
+		const whole = wholeWindow.requests[0]?.content.length ?? 0;
+		const reserved = withOverhead.requests[0]?.content.length ?? 0;
+		expect(whole).toBeGreaterThan(0);
+		expect(reserved).toBeLessThan(whole);
+	});
+
+
 	it("resets the thread so the next turn starts fresh", async () => {
 		const session = populatedSession();
 		await compactor(session, new FakeSummarizer(HANDOFF)).compact();

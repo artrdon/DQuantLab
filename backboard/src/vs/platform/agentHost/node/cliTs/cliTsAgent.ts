@@ -6087,6 +6087,15 @@ function cliTsModelSentence(model: CliTsNoteModel | undefined): string {
 }
 
 /**
+ * A `command:` link any failure note may use. The chat trusts exactly these
+ * ids (see `CHAT_QUICK_FIX_COMMANDS`), so a link built here must be listed
+ * there or it renders inert.
+ */
+function cliTsCommandLink(id: string, args?: readonly string[]): string {
+	return `command:${id}${args ? `?${encodeURIComponent(JSON.stringify(args))}` : ''}`;
+}
+
+/**
  * The note shown where a turn stopped early. A recognized cause gets a plain
  * sentence saying what to do (and a one-click fix when one exists); anything
  * else still names the reason, so a repeating failure is never a mystery.
@@ -6107,7 +6116,7 @@ function cliTsFailureNote(error: CliTsTurnError | undefined, model?: CliTsNoteMo
 		return localize('cliTsAgent.note.actionable', "_This response couldn't start: {0}_", (error.message as string).trim());
 	}
 	if (reason) {
-		return localize('cliTsAgent.note.stoppedReason', "_This response stopped before it finished: {0}_\n\nSend your message again to retry. If it keeps stopping, {1}, or start a new chat.{2}", reason, cliTsPickModelHint(model), cliTsModelSentence(model));
+		return localize('cliTsAgent.note.stoppedReason', "_This response stopped before it finished: {0}_\n\n[Try again]({1}) or send a message to continue from here. If it keeps stopping, {2}, or start a new chat.{3}", reason, cliTsCommandLink('backboard.chat.retryLastTurn'), cliTsPickModelHint(model), cliTsModelSentence(model));
 	}
 	return localize('cliTsAgent.note.stopped', "_This response stopped before it finished. Send a message to continue from here._");
 }
@@ -6164,6 +6173,14 @@ function cliTsConnectQuickFix(message: string, model?: CliTsNoteModel): string |
 	const bound = /is bound to (.+?), but this request bills to (.+?)\./.exec(message);
 	if (bound) {
 		return localize('cliTsAgent.quickFix.boundSource', "_This chat runs on {0}, but the selected model bills to {1}._ Pick a model from {0} in the model picker to continue here, or start a new chat to use this one.{2}", bound[1], bound[2], onModel);
+	}
+	// The window is over the line and this turn could not compress it back
+	// under. Retrying is worth offering (a summary call can fail once on its
+	// own), but repeating the request without saying why would look like the
+	// app simply gave up - and the raw compaction signal is not a reason a
+	// user can act on.
+	if (/too long for (?:this|the) model|could not be compressed|crossed the compression threshold/i.test(message)) {
+		return localize('cliTsAgent.quickFix.contextStuck', "_This chat no longer fits {0}, and compressing it didn't free enough room._\n\n[Try again]({1}) or start a new chat to keep going; this one stays as it is.{2}", model?.name ?? 'the model', command('backboard.chat.retryLastTurn'), onModel);
 	}
 	if (/prompt is too long|context(?: length| window)? (?:exceeded|limit)|maximum context|too many tokens/i.test(message)) {
 		return localize('cliTsAgent.quickFix.tooLong', "_This chat is too long for the model now._ Start a new chat to keep going; this one stays as it is.");

@@ -25,6 +25,19 @@ export class ContextCompactionNeeded extends Error {
 export const TURN_MAX_COMPACTIONS = 3;
 
 /**
+ * The turn stopped because the window is over the line and the conversation
+ * could not be compressed. Neither a retry nor a fallback model can fix that -
+ * both would land in the same full window - so the turn ends at once and says
+ * so, instead of reporting the internal compaction signal as its failure and
+ * letting the user resend a request that cannot fit.
+ *
+ * The host keys its own note off this wording (`cliTsConnectQuickFix`), so it
+ * has to stay stable.
+ */
+export const CONTEXT_COMPACTION_FAILED_MESSAGE =
+	"This chat is too long for the model and could not be compressed.";
+
+/**
  * A provider refused the request because the prompt no longer fits. Resending
  * the same thread can never succeed; only compressing it can.
  */

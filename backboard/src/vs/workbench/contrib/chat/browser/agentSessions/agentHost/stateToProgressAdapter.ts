@@ -1218,15 +1218,19 @@ function isSkillFileUri(uri: URI): boolean {
 export function rawMarkdownToString(content: string, connectionAuthority: string): MarkdownString {
 	const rewritten = connectionAuthority ? rewriteMarkdownLinks(content, connectionAuthority) : content;
 	// A turn that could not start because an account is disconnected ends with
-	// a one-click fix (Reconnect Claude, Sign In, ...). Only these connect
-	// commands may run from chat text; every other command link stays inert.
+	// a one-click fix (Reconnect Claude, Sign In, ...), and a turn that stopped
+	// offers Try Again. Only these commands may run from chat text; every other
+	// command link stays inert.
 	return /\(command:backboard\./.test(rewritten)
 		? new MarkdownString(rewritten, { isTrusted: { enabledCommands: [...CHAT_QUICK_FIX_COMMANDS] } })
 		: new MarkdownString(rewritten);
 }
 
-/** Commands a chat failure note may link to: each connects the account the turn needed. */
-const CHAT_QUICK_FIX_COMMANDS: readonly string[] = ['backboard.signIn', 'backboard.setupSubscription', 'backboard.openApiKeys'];
+/**
+ * Commands a chat failure note may link to: each connects the account the turn
+ * needed, plus the retry that runs the stopped turn again from the note itself.
+ */
+const CHAT_QUICK_FIX_COMMANDS: readonly string[] = ['backboard.signIn', 'backboard.setupSubscription', 'backboard.openApiKeys', 'backboard.chat.retryLastTurn'];
 
 /**
  * Converts a protocol `StringOrMarkdown` value to a chat-layer `IMarkdownString`.

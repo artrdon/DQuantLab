@@ -848,6 +848,11 @@ export class AgentController {
 			session: this.deps.session,
 			config: this.deps.config,
 			bus: this.deps.bus,
+			// Budget the summary against what the next request actually has
+			// left: the system prompt and the tool schemas are paid every turn,
+			// and on a small window they are what pushed a resume back over the
+			// threshold.
+			reservedTokens: this.contextReport().overheadTokens,
 			...(transcriptPath ? { transcriptPath } : {}),
 		});
 		const replacedThreadId = this.deps.session.threadId;

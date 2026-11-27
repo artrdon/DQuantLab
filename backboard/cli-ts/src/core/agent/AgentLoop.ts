@@ -42,6 +42,7 @@ import { ToolRoundProcessor } from "./ToolRoundProcessor.ts";
 import { Turn } from "./Turn.ts";
 import {
 	abortableDelay,
+	CONTEXT_COMPACTION_FAILED_MESSAGE,
 	ContextCompactionNeeded,
 	isAccountBlockedError,
 	isContextOverflowError,
@@ -296,6 +297,12 @@ export class AgentLoop {
 		const maxAttempts = this.deps.maxTurnAttempts ?? 1;
 		let attemptContent = content;
 		let compactions = 0;
+		/**
+		 * The window is over the line and could not be brought back under it.
+		 * Nothing a retry or a fallback model does can change that, so the turn
+		 * ends instead of repeating the same stop on every attempt.
+		 */
+		let contextExhausted = false;
 		for (let attempt = 1; ; attempt++) {
 			try {
 				if (ctx.signal.aborted) throw new AbortError();
@@ -412,27 +419,47 @@ export class AgentLoop {
 					await finishTurn("cancelled");
 					return "cancelled";
 				}
-				if (
-					(err instanceof ContextCompactionNeeded ||
-						isContextOverflowError(err)) &&
-					this.deps.compactContext &&
-					compactions < TURN_MAX_COMPACTIONS
-				) {
-					compactions++;
-					assistant.finalize();
-					const resume = await this.deps
-						.compactContext(ctx.signal)
-						.catch(() => null);
-					// A cancel during compression is handled by the next pass's
-					// abort check; neither path spends one of the turn's retries.
-					if (resume || ctx.signal.aborted) {
-						if (resume) {
-							attemptContent = `${resume}\n\n${turnContinuePrompt(
-								this.deps.displayContent ?? content,
-							)}`;
+				const contextFull =
+					err instanceof ContextCompactionNeeded ||
+					isContextOverflowError(err);
+				// Captured so the call below keeps its non-optional type.
+				const compact = this.deps.compactContext;
+				if (contextFull) {
+					if (compact && compactions < TURN_MAX_COMPACTIONS) {
+						compactions++;
+						assistant.finalize();
+						// The reason a compression produced nothing stays invisible
+						// otherwise: the turn only ever sees `null`.
+						let compactionError: unknown;
+						const resume = await compact(ctx.signal).catch((error) => {
+							compactionError = error;
+							return null;
+						});
+						// A cancel during compression is handled by the next pass's
+						// abort check; neither path spends one of the turn's retries.
+						if (resume || ctx.signal.aborted) {
+							if (resume) {
+								attemptContent = `${resume}\n\n${turnContinuePrompt(
+									this.deps.displayContent ?? content,
+								)}`;
+							}
+							attempt--;
+							continue;
 						}
-						attempt--;
-						continue;
+						// Compressing did not free anything, so resending the same
+						// thread would stop at the same line: end the turn with the
+						// real reason rather than reporting the internal signal.
+						contextExhausted = true;
+						bus.emit({
+							type: "system:warning",
+							message: compactionError
+								? `Could not compress the conversation: ${errorMessage(compactionError)}`
+								: "The conversation could not be compressed.",
+						});
+					} else if (compactions >= TURN_MAX_COMPACTIONS) {
+						// This turn already compressed as often as it may; one more
+						// pass would only cross the line again.
+						contextExhausted = true;
 					}
 				}
 				// The server dropped this thread: retrying it only repeats the 404
@@ -473,6 +500,7 @@ export class AgentLoop {
 				if (
 					attempt < maxAttempts &&
 					!accountBlocked &&
+					!contextExhausted &&
 					!isLostLocalConversationError(err)
 				) {
 					// Keep any partial answer as context for the continuation.
@@ -487,12 +515,20 @@ export class AgentLoop {
 					);
 					continue;
 				}
+				// Keep whatever the model already said. A turn that dies must not
+				// erase its own text and leave the reason as its only content:
+				// the failure reads as an addition to the answer, not a
+				// replacement for it.
+				assistant.revealPending();
 				turn.status = "failed";
-				if (this.deps.onRunError) this.deps.onRunError(errorMessage(err));
+				const failureMessage = contextExhausted
+					? CONTEXT_COMPACTION_FAILED_MESSAGE
+					: errorMessage(err);
+				if (this.deps.onRunError) this.deps.onRunError(failureMessage);
 				else
 					bus.emit({
 						type: "run:error",
-						error: errorMessage(err),
+						error: failureMessage,
 						...(accountBlocked ? { actionable: true } : {}),
 					});
 				await finishTurn("failed");

@@ -300,6 +300,48 @@ export class AssistantAccumulator {
 		this.current = null;
 	}
 
+	/**
+	 * Ends a turn that failed: whatever the model already said stays visible.
+	 *
+	 * `finalize()` with no tool calls deliberately drops a buffered segment -
+	 * it is only a preview that the verification nudge is about to replace -
+	 * but a turn that dies has no successor to replace it with. Dropping the
+	 * text there is what made a stopped turn look like it had answered
+	 * nothing at all, with only the failure note left in the chat.
+	 *
+	 * Hidden segments (bookkeeping exchanges) are still discarded: they were
+	 * never meant for the transcript.
+	 */
+	revealPending(toolCalls: ToolCallRef[] = []): void {
+		this.flushAnswer();
+		this.flushReasoning();
+		const segment = this.current;
+		if (!segment || segment.finalized) {
+			return;
+		}
+		const text = segment.text;
+		segment.finalized = true;
+		this.current = null;
+		if (!text) {
+			return;
+		}
+		if (segment.hidden) {
+			this.bus.emit({
+				type: "assistant:message:discard",
+				turnId: this.turnId,
+				messageId: segment.id,
+			});
+			return;
+		}
+		this.bus.emit({
+			type: "assistant:message",
+			turnId: this.turnId,
+			messageId: segment.id,
+			text,
+		});
+		this.session.addMessage(assistantMessage(text, toolCalls));
+	}
+
 	discardPartial(): void {
 		this.flushReasoning();
 		// The pending answer belongs to the segment being discarded, so drop it

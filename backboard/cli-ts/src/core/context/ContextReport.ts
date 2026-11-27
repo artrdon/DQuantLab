@@ -33,6 +33,13 @@ export interface ContextReport {
 	compactThresholdPercent: number;
 	compactAtTokens: number;
 	messageCount: number;
+	/**
+	 * What every request pays before a single message: the system prompt, the
+	 * tool schemas and the task list. Compression has to leave this much of the
+	 * window free, or a resumed conversation starts out close to the line and
+	 * the next tool result crosses it again.
+	 */
+	overheadTokens: number;
 }
 
 export interface BuildContextReportInput {
@@ -142,5 +149,6 @@ export function buildContextReport(
 		compactThresholdPercent: input.compactThresholdPercent,
 		compactAtTokens: Math.round((limit * input.compactThresholdPercent) / 100),
 		messageCount: input.messages.length,
+		overheadTokens: systemTokens + toolTokens + todoTokens,
 	};
 }

@@ -25,13 +25,21 @@ const VERBATIM_TAIL_MESSAGES = 6;
 const MIN_MESSAGES_TO_COMPACT = 2;
 
 /**
- * Shares of the window. The summary request carries at most half of it (the
- * rest is system prompt, instructions and the summary itself), and the
- * word-for-word tail at most 15%, so the resumed conversation lands well
- * under the auto-compression threshold instead of re-triggering it.
+ * Shares of the usable window (window minus what the request always pays for:
+ * system prompt, tool schemas, task list). The summary request carries at most
+ * half of it (the rest is instructions and the summary itself), and the
+ * word-for-word tail at most 15%, so the resumed conversation lands well under
+ * the auto-compression threshold instead of re-triggering it.
  */
 const SUMMARY_INPUT_SHARE = 0.5;
 const VERBATIM_TAIL_SHARE = 0.15;
+
+/**
+ * The overhead may never take more than half the window: past that the model
+ * cannot hold a useful summary at all, and shrinking the budget to nothing
+ * would only produce a resume too small to resume from.
+ */
+const MAX_RESERVED_SHARE = 0.5;
 
 /** One retry absorbs a transient 429/5xx before falling back. */
 const SUMMARY_ATTEMPTS = 2;
@@ -60,6 +68,13 @@ export interface CompactorDeps {
 	bus?: EventBus;
 	/** Absolute path to this run's transcript, named in the resume context. */
 	transcriptPath?: string;
+	/**
+	 * Tokens every request pays before its first message (system prompt, tool
+	 * schemas, task list), so the summary and the tail are sized against what
+	 * is actually left of the window. Omitted means "count the whole window",
+	 * which is only right for a caller that has no report to read it from.
+	 */
+	reservedTokens?: number;
 }
 
 /**
@@ -101,6 +116,16 @@ export class Compactor {
 			config.model,
 			session.reportedContextLimit,
 		);
+		// The summary request and the resume share the window with everything
+		// the request always carries. Sizing them against the whole window left
+		// a small-window model's resumed conversation sitting just under the
+		// threshold, so the next tool result crossed it again and the turn
+		// compressed in a loop until it ran out of compactions.
+		const reserved = Math.min(
+			Math.max(this.deps.reservedTokens ?? 0, 0),
+			Math.floor(limit * MAX_RESERVED_SHARE),
+		);
+		const budget = Math.max(limit - reserved, Math.floor(limit * MAX_RESERVED_SHARE));
 		// The tail must never swallow the whole history, or compression would
 		// spend a model call and reset the thread while summarizing nothing.
 		// Half is the floor: there is always as much summarized as carried.
@@ -109,8 +134,8 @@ export class Compactor {
 				VERBATIM_TAIL_MESSAGES,
 				Math.floor(messages.length / 2),
 			),
-			headBudgetChars: charsForTokens(limit * SUMMARY_INPUT_SHARE),
-			tailBudgetChars: charsForTokens(limit * VERBATIM_TAIL_SHARE),
+			headBudgetChars: charsForTokens(budget * SUMMARY_INPUT_SHARE),
+			tailBudgetChars: charsForTokens(budget * VERBATIM_TAIL_SHARE),
 		});
 		// Prefer what the provider measured; fall back to an estimate when no
 		// turn has reported usage yet (e.g. compressing straight after a resume).

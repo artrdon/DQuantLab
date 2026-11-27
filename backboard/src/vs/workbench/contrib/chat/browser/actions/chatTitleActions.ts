@@ -265,6 +265,41 @@ export function registerChatTitleActions() {
 		}
 	});
 
+	/**
+	 * Runs a stopped turn again from the note that says it stopped.
+	 *
+	 * The note is plain markdown (the agent host has no button part), so this
+	 * command is what its `command:backboard.chat.retryLastTurn` link runs: the
+	 * request is sent once more as a new turn, leaving what already happened in
+	 * view. Retrying must not erase the answer it is retrying.
+	 */
+	registerAction2(class RetryLastTurnAction extends Action2 {
+		constructor() {
+			super({
+				id: 'backboard.chat.retryLastTurn',
+				title: localize2('backboard.chat.retryLastTurn', "Try Again"),
+				f1: false,
+				category: CHAT_CATEGORY,
+			});
+		}
+
+		async run(accessor: ServicesAccessor): Promise<void> {
+			const chatWidgetService = accessor.get(IChatWidgetService);
+			const chatService = accessor.get(IChatService);
+			const widget = chatWidgetService.lastFocusedWidget;
+			const sessionResource = widget?.viewModel?.sessionResource;
+			if (!widget || !sessionResource) {
+				return;
+			}
+			const lastRequest = chatService.getSession(sessionResource)?.getRequests().at(-1);
+			const text = lastRequest?.message.text;
+			if (!text) {
+				return;
+			}
+			await widget.acceptInput(text);
+		}
+	});
+
 	registerAction2(class InsertToNotebookAction extends Action2 {
 		constructor() {
 			super({
