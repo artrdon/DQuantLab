@@ -296,7 +296,24 @@ export function registerChatTitleActions() {
 			if (!text) {
 				return;
 			}
-			await widget.acceptInput(text);
+			// The retry has to run on the model the stopped turn ran, not on
+			// whatever the send path resolves by itself: switching the route (and
+			// who gets billed) behind a "Try again" makes it a different request.
+			// The request is appended rather than resent, so the answer being
+			// retried stays visible.
+			const modelId = lastRequest.modelId ?? widget.input.currentLanguageModel;
+			await chatService.sendRequest(sessionResource, text, {
+				attempt: lastRequest.attempt + 1,
+				location: widget.location,
+				modeInfo: lastRequest.modeInfo ?? widget.input.currentModeInfo,
+				...(modelId
+					? {
+						userSelectedModelId: modelId,
+						userSelectedModelConfiguration: widget.input.getModelConfiguration(modelId),
+					}
+					: {}),
+				...widget.getModeRequestOptions(),
+			});
 		}
 	});
 
