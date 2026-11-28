@@ -75,6 +75,12 @@ const ATOMIC_REVEAL_CHARS = 24;
 const WHOLE_REVEAL_CHARS = 96;
 
 export class AssistantAccumulator {
+	/**
+	 * Preview text a `finalize()` withheld: it is normally superseded by the
+	 * verification pass, but a turn that instead dies keeps the most recent one
+	 * here so {@link revealPending} can still show what the model already said.
+	 */
+	private readonly withheld: { id: string; text: string }[] = [];
 	private current: AssistantSegment | null = null;
 	private nextIndex = 0;
 	private pendingReasoning = "";
@@ -283,6 +289,11 @@ export class AssistantAccumulator {
 
 		segment.text = text;
 		if (segment.hidden || (segment.buffered && toolCalls.length === 0)) {
+			if (!segment.hidden) {
+				// Keep the newest one: an earlier attempt's preview was already
+				// superseded, but this turn's may be all the user ever gets.
+				this.withheld.splice(0, this.withheld.length, { id: segment.id, text });
+			}
 			this.bus.emit({
 				type: "assistant:message:discard",
 				turnId: this.turnId,
@@ -315,6 +326,18 @@ export class AssistantAccumulator {
 	revealPending(toolCalls: ToolCallRef[] = []): void {
 		this.flushAnswer();
 		this.flushReasoning();
+		// Previews withheld by an earlier finalize() were spoken before whatever
+		// the current segment holds, so they come first. They are already in the
+		// session (finalize() always records them); only the transcript is missing
+		// them, which is why nothing is added again here.
+		for (const preview of this.withheld.splice(0)) {
+			this.bus.emit({
+				type: "assistant:message",
+				turnId: this.turnId,
+				messageId: preview.id,
+				text: preview.text,
+			});
+		}
 		const segment = this.current;
 		if (!segment || segment.finalized) {
 			return;

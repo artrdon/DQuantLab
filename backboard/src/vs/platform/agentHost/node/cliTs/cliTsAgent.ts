@@ -6101,7 +6101,8 @@ function cliTsCommandLink(id: string, args?: readonly string[]): string {
  * else still names the reason, so a repeating failure is never a mystery.
  */
 function cliTsFailureNote(error: CliTsTurnError | undefined, model?: CliTsNoteModel): string {
-	const quickFix = error ? cliTsConnectQuickFix(error.message, model) : undefined;
+	const retry = cliTsCommandLink('backboard.chat.retryLastTurn');
+	const quickFix = error ? cliTsConnectQuickFix(error.message, model, retry) : undefined;
 	if (quickFix) {
 		return quickFix;
 	}
@@ -6116,7 +6117,7 @@ function cliTsFailureNote(error: CliTsTurnError | undefined, model?: CliTsNoteMo
 		return localize('cliTsAgent.note.actionable', "_This response couldn't start: {0}_", (error.message as string).trim());
 	}
 	if (reason) {
-		return localize('cliTsAgent.note.stoppedReason', "_This response stopped before it finished: {0}_\n\n[Try again]({1}) or send a message to continue from here. If it keeps stopping, {2}, or start a new chat.{3}", reason, cliTsCommandLink('backboard.chat.retryLastTurn'), cliTsPickModelHint(model), cliTsModelSentence(model));
+		return localize('cliTsAgent.note.stoppedReason', "_This response stopped before it finished: {0}_\n\n[Try again]({1}) or send a message to continue from here. If it keeps stopping, {2}, or start a new chat.{3}", reason, retry, cliTsPickModelHint(model), cliTsModelSentence(model));
 	}
 	return localize('cliTsAgent.note.stopped', "_This response stopped before it finished. Send a message to continue from here._");
 }
@@ -6143,7 +6144,7 @@ function isLostCliTsConversation(message: unknown): boolean {
  * when one exists, a link that fixes it, instead of the runtime's error. The
  * chat renders these few command links as trusted (see `rawMarkdownToString`).
  */
-function cliTsConnectQuickFix(message: string, model?: CliTsNoteModel): string | undefined {
+function cliTsConnectQuickFix(message: string, model?: CliTsNoteModel, retry = cliTsCommandLink('backboard.chat.retryLastTurn')): string | undefined {
 	const command = (id: string, args?: readonly string[]) => `command:${id}${args ? `?${encodeURIComponent(JSON.stringify(args))}` : ''}`;
 	const pick = cliTsPickModelHint(model);
 	const onModel = cliTsModelSentence(model);
@@ -6180,7 +6181,7 @@ function cliTsConnectQuickFix(message: string, model?: CliTsNoteModel): string |
 	// app simply gave up - and the raw compaction signal is not a reason a
 	// user can act on.
 	if (/too long for (?:this|the) model|could not be compressed|crossed the compression threshold/i.test(message)) {
-		return localize('cliTsAgent.quickFix.contextStuck', "_This chat no longer fits {0}, and compressing it didn't free enough room._\n\n[Try again]({1}) or start a new chat to keep going; this one stays as it is.{2}", model?.name ?? 'the model', command('backboard.chat.retryLastTurn'), onModel);
+		return localize('cliTsAgent.quickFix.contextStuck', "_This chat no longer fits {0}, and compressing it didn't free enough room._\n\n[Try again]({1}) or start a new chat to keep going; this one stays as it is.{2}", model?.name ?? 'the model', retry, onModel);
 	}
 	if (/prompt is too long|context(?: length| window)? (?:exceeded|limit)|maximum context|too many tokens/i.test(message)) {
 		return localize('cliTsAgent.quickFix.tooLong', "_This chat is too long for the model now._ Start a new chat to keep going; this one stays as it is.");

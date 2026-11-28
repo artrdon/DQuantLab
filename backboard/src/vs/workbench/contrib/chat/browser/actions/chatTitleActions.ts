@@ -13,6 +13,7 @@ import { Action2, MenuId, registerAction2 } from '../../../../../platform/action
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ResourceNotebookCellEdit } from '../../../bulkEdit/browser/bulkCellEdits.js';
 import { MENU_INLINE_CHAT_WIDGET_SECONDARY } from '../../../inlineChat/common/inlineChat.js';
@@ -22,6 +23,7 @@ import { NOTEBOOK_IS_ACTIVE_EDITOR } from '../../../notebook/common/notebookCont
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { applyingChatEditsFailedContextKey, isChatEditingActionContext } from '../../common/editing/chatEditingService.js';
 import { ChatAgentVoteDirection, IChatService } from '../../common/chatService/chatService.js';
+import { ILanguageModelsService } from '../../common/languageModels.js';
 import { isResponseVM } from '../../common/model/chatViewModel.js';
 import { ChatModeKind } from '../../common/constants.js';
 import { IChatAccessibilityService, IChatWidgetService } from '../chat.js';
@@ -286,14 +288,25 @@ export function registerChatTitleActions() {
 		async run(accessor: ServicesAccessor): Promise<void> {
 			const chatWidgetService = accessor.get(IChatWidgetService);
 			const chatService = accessor.get(IChatService);
-			const widget = chatWidgetService.lastFocusedWidget;
+			const languageModelsService = accessor.get(ILanguageModelsService);
+			const logService = accessor.get(ILogService);
+			// The note lives in a chat response, but clicking a link does not
+			// always change the focused widget, so focus alone is not a reliable
+			// way to find the chat it belongs to. Fall back to the chat that has
+			// a request in it instead of doing nothing silently.
+			const widget = chatWidgetService.lastFocusedWidget ?? chatWidgetService.getAllWidgets().find(candidate => {
+				const resource = candidate.viewModel?.sessionResource;
+				return !!resource && (chatService.getSession(resource)?.getRequests().length ?? 0) > 0;
+			});
 			const sessionResource = widget?.viewModel?.sessionResource;
-			if (!widget || !sessionResource) {
+			if (!sessionResource) {
+				logService.warn('[backboard] retryLastTurn: no chat session to retry');
 				return;
 			}
 			const lastRequest = chatService.getSession(sessionResource)?.getRequests().at(-1);
 			const text = lastRequest?.message.text;
-			if (!text) {
+			if (!lastRequest || !text) {
+				logService.warn(`[backboard] retryLastTurn: ${sessionResource.toString()} has no request to retry`);
 				return;
 			}
 			// The retry has to run on the model the stopped turn ran, not on
@@ -301,18 +314,18 @@ export function registerChatTitleActions() {
 			// who gets billed) behind a "Try again" makes it a different request.
 			// The request is appended rather than resent, so the answer being
 			// retried stays visible.
-			const modelId = lastRequest.modelId ?? widget.input.currentLanguageModel;
+			const modelId = lastRequest.modelId ?? widget?.input.currentLanguageModel;
 			await chatService.sendRequest(sessionResource, text, {
 				attempt: lastRequest.attempt + 1,
-				location: widget.location,
-				modeInfo: lastRequest.modeInfo ?? widget.input.currentModeInfo,
+				location: widget?.location,
+				modeInfo: lastRequest.modeInfo ?? widget?.input.currentModeInfo,
 				...(modelId
 					? {
 						userSelectedModelId: modelId,
-						userSelectedModelConfiguration: widget.input.getModelConfiguration(modelId),
+						userSelectedModelConfiguration: languageModelsService.getModelConfiguration(modelId),
 					}
 					: {}),
-				...widget.getModeRequestOptions(),
+				...(widget ? widget.getModeRequestOptions() : {}),
 			});
 		}
 	});
