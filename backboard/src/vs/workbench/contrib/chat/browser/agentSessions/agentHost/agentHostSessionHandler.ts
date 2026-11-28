@@ -3110,7 +3110,14 @@ export class AgentHostSessionHandler extends Disposable implements IChatSessionC
 	}
 
 	private _createModelSelection(languageModelIdentifier: string | undefined, modelConfiguration: Record<string, unknown> | undefined): ModelSelection | undefined {
-		const rawModelId = this._extractRawModelId(languageModelIdentifier);
+		// A turn that carries no explicit selection keeps the model the user last
+		// picked (the recently-used list is persisted) rather than letting the
+		// session fall back to whatever the account announces first - that
+		// fallback is what kept putting chats on a subscription nobody chose.
+		const fallbackIdentifier = languageModelIdentifier
+			? undefined
+			: this._languageModelsService.getRecentlyUsedModelIds().find(id => !this._languageModelsService.isModelHidden(id));
+		const rawModelId = this._extractRawModelId(languageModelIdentifier ?? fallbackIdentifier);
 		if (!rawModelId) {
 			return undefined;
 		}

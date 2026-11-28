@@ -20,7 +20,7 @@ import { MENU_INLINE_CHAT_WIDGET_SECONDARY } from '../../../inlineChat/common/in
 import { INotebookEditor } from '../../../notebook/browser/notebookBrowser.js';
 import { CellEditType, CellKind, NOTEBOOK_EDITOR_ID } from '../../../notebook/common/notebookCommon.js';
 import { NOTEBOOK_IS_ACTIVE_EDITOR } from '../../../notebook/common/notebookContextKeys.js';
-import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { ChatContextKeys, ChatContextKeyExprs } from '../../common/actions/chatContextKeys.js';
 import { applyingChatEditsFailedContextKey, isChatEditingActionContext } from '../../common/editing/chatEditingService.js';
 import { ChatAgentVoteDirection, IChatService } from '../../common/chatService/chatService.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
@@ -282,6 +282,20 @@ export function registerChatTitleActions() {
 				title: localize2('backboard.chat.retryLastTurn', "Try Again"),
 				f1: false,
 				category: CHAT_CATEGORY,
+				icon: Codicon.refresh,
+				menu: [{
+					// A real button on the last response of an agent chat. The note
+					// also links here as text, but a markdown `command:` link only
+					// fires while the renderer still trusts it - this does not
+					// depend on that at all.
+					id: MenuId.ChatMessageFooter,
+					group: 'navigation',
+					order: 1,
+					when: ContextKeyExpr.and(
+						ChatContextKeys.isResponse,
+						ContextKeyExpr.in(ChatContextKeys.itemId.key, ChatContextKeys.lastItemId.key),
+						ChatContextKeyExprs.isAgentHostSession),
+				}]
 			});
 		}
 
