@@ -181,6 +181,10 @@ export class ToolRoundProcessor {
 					);
 					throw error;
 				}
+				// One round may not spend the whole window on tool output: several
+				// large results together used to put the turn over the line even
+				// when each one alone was fine, which no compression could undo.
+				outputs = capRoundOutputs(outputs);
 				this.recordToolMessage(newCalls, outputs);
 				// The outputs are recorded locally, so a compression now keeps
 				// them; submitting them first would push the window further past
@@ -188,7 +192,7 @@ export class ToolRoundProcessor {
 				if (
 					this.deps.needsCompaction?.(
 						outputs.reduce(
-							(sum, output) => sum + estimateTokens(output.output),
+							(sum, output) => sum + estimateTokens(capToolOutput(output.output)),
 							0,
 						),
 					)
@@ -302,7 +306,7 @@ export class ToolRoundProcessor {
 			return {
 				toolCallId: call.id,
 				name: call.name,
-				output: output?.output ?? "",
+				output: capToolOutput(output?.output ?? ""),
 				isError: output?.metadata?.error === true,
 				execution: output?.metadata,
 			};
@@ -311,9 +315,75 @@ export class ToolRoundProcessor {
 	}
 }
 
+/**
+ * Largest slice of one tool result the model is ever given.
+ *
+ * A result bigger than this is cut head/tail with a marker. The whole blob is
+ * what used to end turns: one large read or grep put 100k+ tokens into the
+ * thread at once, so the window went from comfortable to over the line in a
+ * single round, compression could not free enough room, and the turn spent its
+ * compactions and died. A cut result costs the agent one cheap re-run with a
+ * narrower range instead.
+ */
+const MAX_TOOL_OUTPUT_TOKENS = 12_000;
+const MAX_TOOL_OUTPUT_CHARS = MAX_TOOL_OUTPUT_TOKENS * 4;
+/** Share of the cap kept from the start; the tail carries the newest lines. */
+const TOOL_OUTPUT_HEAD_SHARE = 0.6;
+
+export function capToolOutput(text: string): string {
+	if (text.length <= MAX_TOOL_OUTPUT_CHARS) {
+		return text;
+	}
+	const head = Math.floor(MAX_TOOL_OUTPUT_CHARS * TOOL_OUTPUT_HEAD_SHARE);
+	const tail = MAX_TOOL_OUTPUT_CHARS - head;
+	const omitted = text.length - MAX_TOOL_OUTPUT_CHARS;
+	return [
+		text.slice(0, head),
+		`\n… [output truncated: ${omitted} chars omitted. Re-run the call with a narrower range (head/tail, an offset, or a tighter pattern) to see the rest.] …\n`,
+		text.slice(text.length - tail),
+	].join("");
+}
+
+/** Total tokens one round may spend on all of its tool results together. */
+const MAX_ROUND_TOOL_OUTPUT_TOKENS = 24_000;
+
+/**
+ * Caps a round's results as a set: the per-result cap alone still let ten big
+ * results add up to more than the window in one go. Results past the round
+ * budget are cut short with a marker telling the agent to re-run that call on
+ * its own.
+ */
+export function capRoundOutputs(outputs: readonly ToolOutput[]): ToolOutput[] {
+	const capped = outputs.map((output) => ({
+		...output,
+		output: capToolOutput(output.output),
+	}));
+	let remaining = MAX_ROUND_TOOL_OUTPUT_TOKENS;
+	return capped.map((output) => {
+		const tokens = estimateTokens(output.output);
+		if (tokens <= remaining) {
+			remaining -= tokens;
+			return output;
+		}
+		const budgetChars = Math.max(0, remaining) * 4;
+		remaining = 0;
+		if (budgetChars < 400) {
+			return {
+				...output,
+				output:
+					"… [output omitted: this round's tool-output budget is used up. Re-run this call on its own if you need its result.]",
+			};
+		}
+		return {
+			...output,
+			output: `${output.output.slice(0, budgetChars)}\n… [output truncated: this round's tool-output budget is used up. Re-run this call on its own to see the rest.] …\n`,
+		};
+	});
+}
+
 function toBackboardToolOutput(output: ToolOutput): {
 	tool_call_id: string;
 	output: string;
 } {
-	return { tool_call_id: output.tool_call_id, output: output.output };
+	return { tool_call_id: output.tool_call_id, output: capToolOutput(output.output) };
 }

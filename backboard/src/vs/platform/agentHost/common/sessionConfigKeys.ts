@@ -26,6 +26,12 @@ export const enum SessionConfigKey {
 	Branch = 'branch',
 	/** `'mode'` — agent execution mode (interactive / plan). */
 	Mode = 'mode',
+	/**
+	 * `'contextWindow'` — context window this session is worked against, as a
+	 * token count string (`'128000'`, `'256000'`, `'512000'`, `'1000000'`).
+	 * Stored with the session, so a chat keeps the size it was started with.
+	 */
+	ContextWindow = 'contextWindow',
 }
 
 /**

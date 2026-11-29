@@ -30,9 +30,30 @@ const WINDOW_PATTERNS: ReadonlyArray<{ match: RegExp; tokens: number }> = [
  * conversation sail past the real limit and hard-fail mid-task, which is a far
  * worse outcome than compressing a little early.
  */
-export const DEFAULT_CONTEXT_WINDOW = 128_000;
+export const DEFAULT_CONTEXT_WINDOW = 256_000;
+
+/**
+ * Explicit window override.
+ *
+ * A backend can advertise a window smaller than the account really accepts
+ * (or none at all), and the only way to use the real size is to say so. Read
+ * here so the `/context` readout, the auto-compression threshold and the
+ * compaction budgets all see the same number.
+ */
+function contextWindowOverride(): number | undefined {
+	const raw = process.env.BACKBOARD_CONTEXT_WINDOW?.trim();
+	if (!raw) {
+		return undefined;
+	}
+	const parsed = Number(raw);
+	return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+}
 
 export function contextWindowFor(model: ModelRef): number {
+	const override = contextWindowOverride();
+	if (override !== undefined) {
+		return override;
+	}
 	const provider = model.provider.trim().toLowerCase();
 	const rawName = model.model.trim().toLowerCase();
 	// Subscription transports own their catalogs and re-report their windows
@@ -68,6 +89,12 @@ export function resolveContextWindow(
 	model: ModelRef,
 	reportedLimit?: number | null,
 ): number {
+	// The override outranks the provider too: a backend that reports 128k while
+	// the account accepts more (or less) is exactly the case it exists for.
+	const override = contextWindowOverride();
+	if (override !== undefined) {
+		return override;
+	}
 	if (typeof reportedLimit === "number" && reportedLimit > 0) {
 		return reportedLimit;
 	}
