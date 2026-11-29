@@ -769,6 +769,7 @@ export class AgentController {
 			todos: session.todos,
 			usedTokens: session.contextTokens,
 			reportedLimit: session.reportedContextLimit,
+			sessionLimit: session.contextWindow,
 			cachedTokens: session.cachedTokens,
 			compactThresholdPercent: AUTO_COMPACT_THRESHOLD_PERCENT,
 		});

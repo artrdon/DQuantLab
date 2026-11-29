@@ -564,6 +564,24 @@ export class ChatInputPart extends Disposable implements IHistoryNavigationWidge
 		return this._currentLanguageModel.get()?.identifier;
 	}
 
+	/**
+	 * Selects the model the next send must run on.
+	 *
+	 * A retry has to keep the route the stopped turn used, and the widget's own
+	 * send path reads the model from here - so this is where "Try again" puts it
+	 * back before sending. Unknown ids are ignored rather than clearing the
+	 * current choice.
+	 */
+	setCurrentLanguageModel(identifier: string | undefined): void {
+		if (!identifier || this.currentLanguageModel === identifier) {
+			return;
+		}
+		const metadata = this.languageModelsService.lookupLanguageModel(identifier);
+		if (metadata) {
+			this._currentLanguageModel.set({ identifier, metadata }, undefined);
+		}
+	}
+
 	get selectedLanguageModel(): IObservable<ILanguageModelChatMetadataAndIdentifier | undefined> {
 		return this._currentLanguageModel;
 	}

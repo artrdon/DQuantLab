@@ -62,6 +62,8 @@ export type ServeControl =
 			forkContext?: string;
 			/** Hidden host guidance appended to this turn's system prompt. */
 			systemContext?: string;
+			/** Context window pinned to this session by the user, when one is. */
+			contextWindow?: number;
 			model?: string;
 			/**
 			 * Explicit billing route for `model`. Required by a host-managed

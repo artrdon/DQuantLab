@@ -473,6 +473,11 @@ export async function runServe(argv: string[]): Promise<void> {
 				if (rewinding) throw new Error("Wait for file restoration to finish");
 				editorRewind.assertReady();
 				assertRouteAllowed(control.model, control.source);
+				// The window pinned to this session outranks whatever the provider
+				// reports: the host stores it with the session.
+				if (control.contextWindow !== undefined) {
+					session.setContextWindow(control.contextWindow);
+				}
 				// Only a fresh process adopts the host's thread. A live session with
 				// no thread was just compressed, and the host may still name the
 				// thread it replaced until a turn reports the new one.

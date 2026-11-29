@@ -53,6 +53,8 @@ export interface BuildContextReportInput {
 	usedTokens: number;
 	/** Provider-reported window, when the backend supplies one. */
 	reportedLimit: number | null;
+	/** Window the user pinned to this session, when there is one. */
+	sessionLimit?: number | null;
 	cachedTokens: number;
 	compactThresholdPercent: number;
 }
@@ -70,7 +72,11 @@ export interface BuildContextReportInput {
 export function buildContextReport(
 	input: BuildContextReportInput,
 ): ContextReport {
-	const limit = resolveContextWindow(input.model, input.reportedLimit);
+	const limit = resolveContextWindow(
+		input.model,
+		input.reportedLimit,
+		input.sessionLimit,
+	);
 
 	const systemTokens = estimateTokens(input.systemPrompt);
 	const toolTokens = input.tools.reduce(

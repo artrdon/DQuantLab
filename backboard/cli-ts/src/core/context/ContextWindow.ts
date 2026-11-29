@@ -88,10 +88,14 @@ export function contextWindowFor(model: ModelRef): number {
 export function resolveContextWindow(
 	model: ModelRef,
 	reportedLimit?: number | null,
+	sessionLimit?: number | null,
 ): number {
 	// The override outranks the provider too: a backend that reports 128k while
 	// the account accepts more (or less) is exactly the case it exists for.
-	const override = contextWindowOverride();
+	const override =
+		typeof sessionLimit === "number" && sessionLimit > 0
+			? Math.floor(sessionLimit)
+			: contextWindowOverride();
 	if (override !== undefined) {
 		return override;
 	}

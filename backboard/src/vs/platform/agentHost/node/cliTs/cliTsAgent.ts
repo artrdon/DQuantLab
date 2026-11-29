@@ -1871,6 +1871,9 @@ export class CliTsAgent extends Disposable implements IAgent {
 				permission,
 				// Always send the semantic state. In particular, `off` must reach the
 				// persistent serve process so a previous turn's thinking config is reset.
+				...(Number(session.config?.[SessionConfigKey.ContextWindow]) > 0
+					? { contextWindow: Number(session.config?.[SessionConfigKey.ContextWindow]) }
+					: {}),
 				thinking: settings.intensity,
 				// Sent unconditionally so the persistent serve process resets
 				// these when a toggle is turned back off between turns.
@@ -4344,7 +4347,7 @@ export class CliTsAgent extends Disposable implements IAgent {
 	 */
 	private _fireFailureNote(session: CliTsSession, turnId: string, error: CliTsTurnError, parentToolCallId?: string): void {
 		// The note hides the cause, so keep it in agenthost.log for diagnosis.
-		this._logService.warn(`[cli-ts] turn_failed session=${session.sessionId} turn=${turnId}${parentToolCallId ? ` parent=${parentToolCallId}` : ''} model=${session.model?.id ?? '(none)'} type=${error.errorType} error=${String(error.message).replace(/\s+/g, ' ').slice(0, 2000)}`);
+		this._logService.warn(`[cli-ts] turn_failed session=${session.sessionId} turn=${turnId}${parentToolCallId ? ` parent=${parentToolCallId}` : ''} model=${session.model?.id ?? '(none)'} type=${error.errorType} parts=${session.turn?.storedParts.length ?? -1} textLen=${(session.turn?.responseText ?? '').length} error=${String(error.message).replace(/\s+/g, ' ').slice(0, 2000)}`);
 		// The runtime lost this chat's saved provider conversation: the next send
 		// starts a fresh one seeded from the visible chat, like a provider switch.
 		if (!parentToolCallId && isLostCliTsConversation(error.message)) {

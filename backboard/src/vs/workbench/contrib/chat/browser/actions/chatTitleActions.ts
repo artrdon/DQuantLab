@@ -23,7 +23,6 @@ import { NOTEBOOK_IS_ACTIVE_EDITOR } from '../../../notebook/common/notebookCont
 import { ChatContextKeys, ChatContextKeyExprs } from '../../common/actions/chatContextKeys.js';
 import { applyingChatEditsFailedContextKey, isChatEditingActionContext } from '../../common/editing/chatEditingService.js';
 import { ChatAgentVoteDirection, IChatService } from '../../common/chatService/chatService.js';
-import { ILanguageModelsService } from '../../common/languageModels.js';
 import { isResponseVM } from '../../common/model/chatViewModel.js';
 import { ChatModeKind } from '../../common/constants.js';
 import { IChatAccessibilityService, IChatWidgetService } from '../chat.js';
@@ -302,7 +301,6 @@ export function registerChatTitleActions() {
 		async run(accessor: ServicesAccessor): Promise<void> {
 			const chatWidgetService = accessor.get(IChatWidgetService);
 			const chatService = accessor.get(IChatService);
-			const languageModelsService = accessor.get(ILanguageModelsService);
 			const logService = accessor.get(ILogService);
 			// The note lives in a chat response, but clicking a link does not
 			// always change the focused widget, so focus alone is not a reliable
@@ -323,24 +321,19 @@ export function registerChatTitleActions() {
 				logService.warn(`[backboard] retryLastTurn: ${sessionResource.toString()} has no request to retry`);
 				return;
 			}
-			// The retry has to run on the model the stopped turn ran, not on
-			// whatever the send path resolves by itself: switching the route (and
-			// who gets billed) behind a "Try again" makes it a different request.
-			// The request is appended rather than resent, so the answer being
-			// retried stays visible.
-			const modelId = lastRequest.modelId ?? widget?.input.currentLanguageModel;
-			await chatService.sendRequest(sessionResource, text, {
-				attempt: lastRequest.attempt + 1,
-				location: widget?.location,
-				modeInfo: lastRequest.modeInfo ?? widget?.input.currentModeInfo,
-				...(modelId
-					? {
-						userSelectedModelId: modelId,
-						userSelectedModelConfiguration: languageModelsService.getModelConfiguration(modelId),
-					}
-					: {}),
-				...(widget ? widget.getModeRequestOptions() : {}),
-			});
+			// The retry runs on the model the stopped turn ran on, not on whatever
+			// the picker resolves by itself: switching the route (and who gets
+			// billed) behind a "Try again" makes it a different request.
+			widget.input.setCurrentLanguageModel(lastRequest.modelId);
+			// Sent through the widget, not through IChatService: an agent-host chat
+			// is a chat session, and only the widget's own send path routes the
+			// request into that session's request handler. `chatService.sendRequest`
+			// fails with "Cannot handle request" for exactly these chats.
+			try {
+				await widget.acceptInput(text);
+			} catch (error) {
+				logService.error('[backboard] retryLastTurn: send failed', error);
+			}
 		}
 	});
 

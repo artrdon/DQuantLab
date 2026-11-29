@@ -115,6 +115,7 @@ export class Compactor {
 		const limit = resolveContextWindow(
 			config.model,
 			session.reportedContextLimit,
+			session.contextWindow,
 		);
 		// The summary request and the resume share the window with everything
 		// the request always carries. Sizing them against the whole window left

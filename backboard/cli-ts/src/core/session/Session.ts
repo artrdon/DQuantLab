@@ -142,6 +142,24 @@ export class Session {
 	 * right immediately instead of waiting for the first turn to report one.
 	 * A later provider-reported limit overwrites it.
 	 */
+	/**
+	 * Context window this session works against when one was picked for it.
+	 * The host stores it with the session, so the choice survives a restart
+	 * even when the provider advertises a different size.
+	 */
+	private contextWindowChoice: number | null = null;
+
+	get contextWindow(): number | null {
+		return this.contextWindowChoice;
+	}
+
+	setContextWindow(limit: number | null): void {
+		this.contextWindowChoice =
+			typeof limit === "number" && Number.isFinite(limit) && limit > 0
+				? Math.floor(limit)
+				: null;
+	}
+
 	setContextLimit(limit: number | null): void {
 		this.contextLimitReported = limit && limit > 0 ? limit : null;
 	}

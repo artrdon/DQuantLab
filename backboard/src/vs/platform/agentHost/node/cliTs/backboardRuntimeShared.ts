@@ -667,6 +667,10 @@ function supplementalBridgeModels(models: readonly BridgeModel[]): BridgeModel[]
 	return [{ provider: 'openrouter', name: 'openai/gpt-5-chat', displayName: 'GPT-5 Chat', modelType: 'llm' }];
 }
 
+/** Windows the per-session picker offers, smallest first. */
+const CONTEXT_WINDOW_CHOICES = ['128000', '256000', '512000', '1000000'] as const;
+const DEFAULT_CONTEXT_WINDOW_CHOICE = '256000';
+
 export function resolveBackboardSessionConfig(rawConfig: Record<string, unknown> | undefined, repository?: BackboardRepositoryConfig): ResolveSessionConfigResult {
 	const isolation = repository
 		? oneOf(rawConfig?.[SessionConfigKey.Isolation], ['folder', 'worktree'], 'folder')
@@ -676,16 +680,31 @@ export function resolveBackboardSessionConfig(rawConfig: Record<string, unknown>
 			? stringValueFromRecord(rawConfig?.[SessionConfigKey.Branch]) ?? repository.defaultBranch
 			: repository.currentBranch
 		: undefined;
+	const contextWindow = oneOf(
+		rawConfig?.[SessionConfigKey.ContextWindow],
+		[...CONTEXT_WINDOW_CHOICES],
+		DEFAULT_CONTEXT_WINDOW_CHOICE,
+	);
 	const values = {
 		...normalizeBackboardConfig(rawConfig),
 		...dquantConfigPassthrough(rawConfig),
 		[SessionConfigKey.Isolation]: isolation,
+		[SessionConfigKey.ContextWindow]: contextWindow,
 		...(branch ? { [SessionConfigKey.Branch]: branch } : {}),
 	};
 	return {
 			schema: {
 				type: 'object',
 				properties: {
+					[SessionConfigKey.ContextWindow]: {
+						type: 'string',
+						title: localize('backboard.config.contextWindow.title', "Context Window"),
+						description: localize('backboard.config.contextWindow.description', "Conversation size this chat keeps before it compresses. Larger costs more per turn; smaller compresses sooner. Saved with the chat."),
+						default: DEFAULT_CONTEXT_WINDOW_CHOICE,
+						enum: [...CONTEXT_WINDOW_CHOICES],
+						enumLabels: CONTEXT_WINDOW_CHOICES.map(choice => localize('backboard.config.contextWindow.choice', "{0} tokens", choice)),
+						sessionMutable: true,
+					},
 					[SessionConfigKey.Isolation]: {
 						type: 'string',
 						title: localize('backboard.config.isolation.title', "Isolation"),
