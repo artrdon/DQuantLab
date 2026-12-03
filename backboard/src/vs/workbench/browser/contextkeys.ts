@@ -166,6 +166,11 @@ export class WorkbenchContextKeysHandler extends Disposable {
 
 		// Window
 		this.isMainWindowFullscreenContext = IsMainWindowFullscreenContext.bindTo(this.contextKeyService);
+		// Seed the key from the state the renderer received before this handler
+		// subscribed: a window that starts in fullscreen never sees an
+		// `onDidChangeFullscreen` event for that initial state, so context
+		// driven UI (e.g. an "Exit Full Screen" action) would stay hidden.
+		this.isMainWindowFullscreenContext.set(isFullscreen(mainWindow));
 		this.isAuxiliaryWindowFocusedContext = IsAuxiliaryWindowFocusedContext.bindTo(this.contextKeyService);
 
 		// Zen Mode

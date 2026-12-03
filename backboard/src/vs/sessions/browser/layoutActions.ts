@@ -14,7 +14,7 @@ import { Menus } from './menus.js';
 import { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../platform/keybinding/common/keybindingsRegistry.js';
 import { registerIcon } from '../../platform/theme/common/iconRegistry.js';
-import { AuxiliaryBarVisibleContext, IsAuxiliaryWindowContext, IsWindowAlwaysOnTopContext, SideBarVisibleContext } from '../../workbench/common/contextkeys.js';
+import { AuxiliaryBarVisibleContext, IsAuxiliaryWindowContext, IsMainWindowFullscreenContext, IsWindowAlwaysOnTopContext, SideBarVisibleContext } from '../../workbench/common/contextkeys.js';
 import { IWorkbenchLayoutService, Parts } from '../../workbench/services/layout/browser/layoutService.js';
 import { SessionsWelcomeVisibleContext } from '../common/contextkeys.js';
 import { mainWindow } from '../../base/browser/window.js';
@@ -154,5 +154,19 @@ MenuRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 	when: IsAuxiliaryWindowContext,
 	group: 'navigation',
 	order: 0
+});
+
+// The Sessions window has no layout menu and, on Linux and Windows, the native
+// menu bar is hidden while in fullscreen. Without this entry point the only
+// ways out are the F11 keybinding and the command palette.
+MenuRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
+	command: {
+		id: 'workbench.action.toggleFullScreen',
+		title: localize('exitFullScreen', "Exit Full Screen"),
+		icon: Codicon.screenNormal,
+	},
+	when: IsMainWindowFullscreenContext,
+	group: 'navigation',
+	order: 1
 });
 

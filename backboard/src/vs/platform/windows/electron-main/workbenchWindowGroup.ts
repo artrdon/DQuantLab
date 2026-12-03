@@ -13,6 +13,7 @@ import { ICodeWindow } from '../../window/electron-main/window.js';
 export class WorkbenchWindowGroup extends Disposable {
 	private readonly views = new Map<ICodeWindow, { container: View; workbench: WebContentsView }>();
 	private active: ICodeWindow | undefined;
+	private layoutFollowUp: ReturnType<typeof setTimeout> | undefined;
 	private readonly _onDidActivateMode = this._register(new Emitter<{ window: ICodeWindow; previous?: ICodeWindow }>());
 	readonly onDidActivateMode = this._onDidActivateMode.event;
 	readonly modeController: WindowModeController;
@@ -25,7 +26,13 @@ export class WorkbenchWindowGroup extends Disposable {
 			suspend: window => this.suspend(window),
 			activate: window => window.focus(),
 		}));
-		this._register(Event.fromNodeEventEmitter(host, 'resize')(() => this.layout()));
+		// Any transition that changes the host's content size must reach the
+		// active view. Without this a view created before the window was
+		// maximized or put into fullscreen keeps its old bounds until another
+		// mode is activated, which leaves the workbench short of the edges.
+		for (const eventName of ['resize', 'show', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
+			this._register(Event.fromNodeEventEmitter(host, eventName)(() => this.layoutActiveView()));
+		}
 		this._register(Event.fromNodeEventEmitter(host, 'closed')(() => this.dispose()));
 	}
 
@@ -64,7 +71,7 @@ export class WorkbenchWindowGroup extends Disposable {
 			|| [...this.views.values()].some(view => view !== next && view !== previous && view.container.getVisible())) {
 			this.host.contentView.addChildView(next.container);
 		}
-		this.layout();
+		this.layoutActiveView();
 		next.container.setVisible(true);
 		if (previousWindow && previousWindow !== window) {
 			this.suspend(previousWindow);
@@ -86,20 +93,49 @@ export class WorkbenchWindowGroup extends Disposable {
 		}
 	}
 
+	/**
+	 * Applies the host's current content size to the active view, now and once
+	 * more shortly after. Linux reports the final fullscreen size after the
+	 * transition has started, so a synchronous layout alone can still measure
+	 * the pre-fullscreen size.
+	 */
+	layoutActiveView(): void {
+		this.layout();
+		if (this.layoutFollowUp !== undefined) {
+			clearTimeout(this.layoutFollowUp);
+		}
+		this.layoutFollowUp = setTimeout(() => {
+			this.layoutFollowUp = undefined;
+			this.layout();
+		}, 100);
+	}
+
 	private layout(): void {
 		const view = this.active && this.views.get(this.active);
 		if (!view || this.host.isDestroyed()) {
 			return;
 		}
 		const [width, height] = this.host.getContentSize();
-		const bounds = view.container.getBounds();
-		if (bounds.width !== width || bounds.height !== height) {
+		if (width <= 0 || height <= 0) {
+			return;
+		}
+		const containerBounds = view.container.getBounds();
+		const workbenchBounds = view.workbench.getBounds();
+		// A View and its child WebContentsView can fall out of sync: the
+		// container may already follow the host while the renderer keeps its
+		// old viewport. Check both before deciding there is nothing to do.
+		if (containerBounds.width !== width || containerBounds.height !== height
+			|| workbenchBounds.width !== width || workbenchBounds.height !== height) {
 			view.container.setBounds({ x: 0, y: 0, width, height });
 			view.workbench.setBounds({ x: 0, y: 0, width, height });
 		}
 	}
 
 	override dispose(): void {
+		if (this.layoutFollowUp !== undefined) {
+			clearTimeout(this.layoutFollowUp);
+			this.layoutFollowUp = undefined;
+		}
 		super.dispose();
 		for (const { workbench } of this.views.values()) {
 			if (!workbench.webContents.isDestroyed()) {

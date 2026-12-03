@@ -787,6 +787,9 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 			if (!config.modeHost) {
 				this.modeGroup.activate(this);
 				this.applyState(this.windowState, hasMultipleDisplays);
+				// `applyState` may maximize or enter fullscreen after the view
+				// was added, so push the final host size into it explicitly.
+				this.modeGroup.layoutActiveView();
 			}
 
 			this._lastFocusTime = config.modeHost ? 0 : Date.now();
