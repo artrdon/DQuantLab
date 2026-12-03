@@ -67,6 +67,7 @@ import { SyncDescriptor } from '../../platform/instantiation/common/descriptors.
 import { TitleService } from './parts/titlebarPart.js';
 import { IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import { EditorMaximizedContext, IsPhoneLayoutContext } from '../common/contextkeys.js';
+import { DQUANT_START_ON_WELCOME_SETTING } from '../common/welcome.js';
 import {
 	NotificationsPosition,
 	NotificationsSettings,
@@ -538,7 +539,7 @@ export class Workbench extends Disposable implements IAgentWorkbenchLayoutServic
 				this.layout();
 
 				// Restore
-				this.restore(lifecycleService);
+				this.restore(lifecycleService, configurationService);
 			});
 
 			return instantiationService;
@@ -1006,7 +1007,7 @@ export class Workbench extends Disposable implements IAgentWorkbenchLayoutServic
 		this.mainContainer.appendChild(sessionsPartContainer);
 	}
 
-	private restore(lifecycleService: ILifecycleService): void {
+	private restore(lifecycleService: ILifecycleService, configurationService: IConfigurationService): void {
 		// Update perf marks
 		mark('code/didStartWorkbench');
 		performance.measure('perf: workbench create & restore', 'code/didLoadWorkbenchMain', 'code/didStartWorkbench');
@@ -1014,10 +1015,20 @@ export class Workbench extends Disposable implements IAgentWorkbenchLayoutServic
 		// Restore parts (open default view containers)
 		this.restoreParts();
 
-		// Restore the sessions that were visible in the grid.
-		void this.sessionsService.restoreVisibleSessions().catch(e => {
-			this.logService.error('[Workbench] restoreVisibleSessions failed', e);
-		});
+		// The DQuant welcome screen is the startup surface when its setting is
+		// on. Restoring the visible grid in that case would paint the last
+		// session's chat first and only then replace it with the composer,
+		// which reads as a chat -> welcome flash. The initial placeholder is
+		// already the welcome surface, so leaving it in place gives the same
+		// end state in a single paint.
+		const startOnWelcome = !this._isOptimusWindow
+			&& configurationService.getValue<boolean>(DQUANT_START_ON_WELCOME_SETTING) !== false;
+		if (!startOnWelcome) {
+			// Restore the sessions that were visible in the grid.
+			void this.sessionsService.restoreVisibleSessions().catch(e => {
+				this.logService.error('[Workbench] restoreVisibleSessions failed', e);
+			});
+		}
 
 		// Set lifecycle phase to `Restored`
 		lifecycleService.phase = LifecyclePhase.Restored;
