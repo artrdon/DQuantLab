@@ -321,10 +321,10 @@ export function registerChatTitleActions() {
 				logService.warn(`[backboard] retryLastTurn: ${sessionResource.toString()} has no request to retry`);
 				return;
 			}
-			// The retry runs on the model the stopped turn ran on, not on whatever
-			// the picker resolves by itself: switching the route (and who gets
-			// billed) behind a "Try again" makes it a different request.
-			widget.input.setCurrentLanguageModel(lastRequest.modelId);
+			// The model picker is deliberately left alone here. Restoring the stored
+			// model id crashed the picker's autoruns (it resolves models from its own
+			// list and reads `.name` off the result), and a retry that breaks the
+			// composer is worse than one that runs on the currently selected model.
 			// Sent through the widget, not through IChatService: an agent-host chat
 			// is a chat session, and only the widget's own send path routes the
 			// request into that session's request handler. `chatService.sendRequest`
