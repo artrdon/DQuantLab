@@ -80,7 +80,7 @@ export async function openSessionToTheSide(sessionsService: ISessionsService, se
 
 export const SessionsViewFilterSubMenu = new MenuId('SessionsViewPaneFilterSubMenu');
 export const SessionsViewFilterOptionsSubMenu = new MenuId('SessionsViewPaneFilterOptionsSubMenu');
-export const SessionsViewGroupingContext = new RawContextKey<string>('sessionsViewPane.grouping', SessionsGrouping.Workspace);
+export const SessionsViewGroupingContext = new RawContextKey<string>('sessionsViewPane.grouping', SessionsGrouping.Terminal);
 export const SessionsViewSortingContext = new RawContextKey<string>('sessionsViewPane.sorting', SessionsSorting.Updated);
 export const IsWorkspaceGroupCappedContext = new RawContextKey<boolean>('sessionsViewPane.workspaceGroupCapped', true);
 
@@ -108,7 +108,7 @@ export class SessionsView extends ViewPane {
 	private simpleCompact = false;
 	private isFindWidgetOpen = false;
 	sessionsControl: SessionsList | undefined;
-	private currentGrouping: SessionsGrouping = SessionsGrouping.Workspace;
+	private currentGrouping: SessionsGrouping = SessionsGrouping.Terminal;
 	private currentSorting: SessionsSorting = SessionsSorting.Updated;
 	private groupingContextKey: IContextKey | undefined;
 	private sortingContextKey: IContextKey | undefined;
@@ -834,9 +834,12 @@ export class SessionsView extends ViewPane {
 		}
 
 		const groupedByTime = this.currentGrouping === SessionsGrouping.Date;
+		const groupedByTerminal = this.currentGrouping === SessionsGrouping.Terminal;
 		const label = groupedByTime
 			? localize('groupedByTime', "Group by Time")
-			: localize('groupedByProject', "Group by Project");
+			: groupedByTerminal
+				? localize('groupedByTerminal', "Group by Terminal")
+				: localize('groupedByProject', "Group by Project");
 		this.filterButton.setAttribute('title', label);
 		this.filterButton.setAttribute('aria-label', label);
 	}
@@ -858,12 +861,19 @@ export class SessionsView extends ViewPane {
 		this.createFilterPopoverDropdown(
 			popover,
 			localize('groupBy', "Group by"),
-			this.currentGrouping === SessionsGrouping.Workspace ? localize('project', "Project") : localize('time', "Time"),
+			this.currentGrouping === SessionsGrouping.Workspace ? localize('project', "Project")
+				: this.currentGrouping === SessionsGrouping.Terminal ? localize('terminal', "Terminal")
+					: localize('time', "Time"),
 			[
 				{
 					label: localize('project', "Project"),
 					selected: this.currentGrouping === SessionsGrouping.Workspace,
 					run: () => this.setGrouping(SessionsGrouping.Workspace),
+				},
+				{
+					label: localize('terminal', "Terminal"),
+					selected: this.currentGrouping === SessionsGrouping.Terminal,
+					run: () => this.setGrouping(SessionsGrouping.Terminal),
 				},
 				{
 					label: localize('time', "Time"),
@@ -1173,6 +1183,12 @@ export class SessionsView extends ViewPane {
 				groupTitle: groupTitle,
 			},
 			{
+				id: SessionsGrouping.Terminal,
+				label: localize('groupByTerminal', "Group by Terminal"),
+				checked: this.currentGrouping === SessionsGrouping.Terminal,
+				group: 'group',
+			},
+			{
 				id: SessionsGrouping.Date,
 				label: localize('groupByTime', "Group by Time"),
 				checked: this.currentGrouping === SessionsGrouping.Date,
@@ -1186,7 +1202,7 @@ export class SessionsView extends ViewPane {
 			}
 			if (selectedId === SessionsSorting.Created || selectedId === SessionsSorting.Updated) {
 				this.setSorting(selectedId);
-			} else if (selectedId === SessionsGrouping.Workspace || selectedId === SessionsGrouping.Date) {
+			} else if (selectedId === SessionsGrouping.Workspace || selectedId === SessionsGrouping.Terminal || selectedId === SessionsGrouping.Date) {
 				this.setGrouping(selectedId);
 			}
 		});

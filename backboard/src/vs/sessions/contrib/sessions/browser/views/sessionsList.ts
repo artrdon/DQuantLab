@@ -43,6 +43,7 @@ import { HoverPosition } from '../../../../../base/browser/ui/hover/hoverWidget.
 import { ISessionsManagementService, IActiveSession } from '../../../../services/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../services/sessions/browser/sessionsService.js';
 import { ISessionsListModelService } from '../../../../services/sessions/browser/sessionsListModelService.js';
+import { IDquantSessionLanguageService } from '../../../../services/dquant/browser/dquantSessionLanguageService.js';
 import { MissingFolderTracker } from '../../../../browser/missingFolderTracker.js';
 import { IWorkbenchAssignmentService } from '../../../../../workbench/services/assignment/common/assignmentService.js';
 import { subscriptionPlanOfAgentType, subscriptionPlanOfModelId } from '../../../../../platform/agentHost/common/byokProviders.js';
@@ -87,6 +88,7 @@ export const SessionSectionTypeContext = new RawContextKey<string>('sessionSecti
 export enum SessionsGrouping {
 	Workspace = 'workspace',
 	Date = 'date',
+	Terminal = 'terminal',
 }
 
 export enum SessionsSorting {
@@ -98,6 +100,14 @@ export interface ISessionSection {
 	readonly id: string;
 	readonly label: string;
 	readonly sessions: ISession[];
+}
+
+/** Identity of the MetaTrader terminal a session is grouped under. */
+export interface ISessionTerminalGroup {
+	/** Stable terminal identity (its MQL root path when known). */
+	readonly id: string;
+	/** Display name shown as the section header. */
+	readonly name: string;
 }
 
 export interface ISessionShowMore {
@@ -1213,6 +1223,7 @@ export class SessionsList extends Disposable implements ISessionsList {
 		@ISessionsManagementService private readonly _sessionsManagementService: ISessionsManagementService,
 		@ISessionsService private readonly _sessionsService: ISessionsService,
 		@ISessionsListModelService private readonly _sessionsListModelService: ISessionsListModelService,
+		@IDquantSessionLanguageService private readonly _dquantLanguageService: IDquantSessionLanguageService,
 		@IAgentHostFilterService private readonly _agentHostFilterService: IAgentHostFilterService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
@@ -1534,6 +1545,23 @@ export class SessionsList extends Disposable implements ISessionsList {
 		this._missingFolderTracker.refresh(folders);
 	}
 
+	/**
+	 * Resolves the MetaTrader terminal a session is bound to, used for the
+	 * "Group by Terminal" list mode. Sessions without a terminal profile fall
+	 * into the "Other chats" section.
+	 */
+	private _resolveTerminalGroup(session: ISession): ISessionTerminalGroup | undefined {
+		const profile = this._dquantLanguageService.getTerminalProfile(session.sessionId);
+		if (!profile) {
+			return undefined;
+		}
+		const id = profile.root ?? profile.dataDir ?? profile.installDir ?? profile.name;
+		if (!id) {
+			return undefined;
+		}
+		return { id, name: profile.name ?? id };
+	}
+
 	update(expandAll?: boolean): void {
 		const activeSession = this._sessionsService.activeSession.get();
 
@@ -1576,7 +1604,7 @@ export class SessionsList extends Disposable implements ISessionsList {
 
 		this.filteredSessionCount = filtered.length;
 
-		if (this.options.simpleMode && !this.simpleCompact) {
+		if (this.options.simpleMode && !this.simpleCompact && this.options.grouping() !== SessionsGrouping.Terminal) {
 			const sorted = sortSessions(filtered, this.options.sorting());
 			const pinned = sorted.filter(session => this.isSessionPinned(session));
 			const active = sorted.filter(session => !this.isSessionPinned(session) && !isSimpleSettledSession(session));
@@ -1628,8 +1656,10 @@ export class SessionsList extends Disposable implements ISessionsList {
 			return;
 		}
 
-		const grouping = this.options.simpleMode && this.simpleCompact ? SessionsGrouping.Workspace : this.options.grouping();
-		const sections = groupSessionsForList(filtered, grouping, this.options.sorting(), session => this.isSessionPinned(session));
+		const grouping = this.options.simpleMode && this.simpleCompact && this.options.grouping() !== SessionsGrouping.Terminal
+			? SessionsGrouping.Workspace
+			: this.options.grouping();
+		const sections = groupSessionsForList(filtered, grouping, this.options.sorting(), session => this.isSessionPinned(session), session => this._resolveTerminalGroup(session));
 		if (this.options.simpleMode && this.simpleCompact && grouping === SessionsGrouping.Workspace) {
 			const workspaceSections = sections.filter(section => section.id.startsWith('workspace:'));
 			workspaceSections.sort((a, b) => {
@@ -2299,6 +2329,7 @@ export function groupSessionsForList(
 	grouping: SessionsGrouping,
 	sorting: SessionsSorting,
 	isSessionPinned: (session: ISession) => boolean,
+	resolveTerminal?: (session: ISession) => ISessionTerminalGroup | undefined,
 ): ISessionSection[] {
 	const sorted = sortSessions(sessions, sorting);
 
@@ -2323,7 +2354,9 @@ export function groupSessionsForList(
 
 	sections.push(...(grouping === SessionsGrouping.Workspace
 		? groupByWorkspace(regular)
-		: groupByDate(regular, sorting)));
+		: grouping === SessionsGrouping.Terminal
+			? groupByTerminal(regular, resolveTerminal)
+			: groupByDate(regular, sorting)));
 
 	if (archived.length > 0) {
 		sections.push({ id: 'archived', label: localize('archived', "Done"), sessions: archived });
@@ -2360,6 +2393,50 @@ export function groupByWorkspace(sessions: ISession[]): ISessionSection[] {
 	const unknownWorkspace = groups.get(unknownWorkspaceLabel);
 	if (unknownWorkspace) {
 		result.push({ id: `workspace:${unknownWorkspaceLabel}`, label: unknownWorkspaceLabel, sessions: unknownWorkspace });
+	}
+
+	return result;
+}
+
+/**
+ * Groups sessions by the MetaTrader terminal they were created from. Sessions
+ * with no terminal profile (legacy chats, or chats created without a detected
+ * installation) land in a trailing "Other chats" section.
+ */
+export function groupByTerminal(
+	sessions: ISession[],
+	resolveTerminal: ((session: ISession) => ISessionTerminalGroup | undefined) | undefined,
+): ISessionSection[] {
+	const groups = new Map<string, ISession[]>();
+	const labels = new Map<string, string>();
+	const OTHER_KEY = '';
+	for (const session of sessions) {
+		const terminal = resolveTerminal?.(session);
+		const key = terminal?.id ?? OTHER_KEY;
+		let group = groups.get(key);
+		if (!group) {
+			group = [];
+			groups.set(key, group);
+			labels.set(key, terminal?.name ?? '');
+		}
+		group.push(session);
+	}
+
+	const otherLabel = localize('otherChats', "Другие чаты");
+	const order = [...groups.keys()]
+		.filter(key => key !== OTHER_KEY)
+		.sort((a, b) => labels.get(a)!.localeCompare(labels.get(b)!));
+
+	const result: ISessionSection[] = order.map(key => ({
+		id: `terminal:${key}`,
+		label: labels.get(key)!,
+		sessions: groups.get(key)!,
+	}));
+
+	// "Other chats" always at the bottom of the regular sections.
+	const other = groups.get(OTHER_KEY);
+	if (other) {
+		result.push({ id: 'terminal:other', label: otherLabel, sessions: other });
 	}
 
 	return result;
