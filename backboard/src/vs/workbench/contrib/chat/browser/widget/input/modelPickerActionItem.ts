@@ -82,6 +82,16 @@ export interface IModelPickerDelegate {
 	/** Starts the install + sign-in flow for a {@link getSetupCandidates} entry. */
 	runSetup?(id: string): void;
 	/**
+	 * Models the user added manually. When non-empty, the picker renders them
+	 * in a dedicated "Custom Models" section near the top of the list.
+	 */
+	getCustomModels?(): ILanguageModelChatMetadataAndIdentifier[];
+	/**
+	 * Opens the flow to add a custom model manually. Resolves once the model
+	 * was added so the picker can re-open and show the new entry.
+	 */
+	addCustomModel?(): Promise<void>;
+	/**
 	 * Per-editor model configuration access. When omitted, the picker reads and
 	 * writes configuration through the global {@link ILanguageModelsService}.
 	 */

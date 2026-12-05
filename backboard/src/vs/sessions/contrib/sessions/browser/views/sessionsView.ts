@@ -58,7 +58,7 @@ import { IEditorGroupsService } from '../../../../../workbench/services/editor/c
 const $ = DOM.$;
 export const SessionsViewId = 'sessions.workbench.view.sessionsView';
 const OPTIMUS_NEW_SESSION_COMMAND_ID = 'optimus.newSession';
-const GROUPING_STORAGE_KEY = 'sessionsViewPane.grouping.v3';
+const GROUPING_STORAGE_KEY = 'sessionsViewPane.grouping.v4';
 const SORTING_STORAGE_KEY = 'sessionsViewPane.sorting.v2';
 const SIMPLE_COMPACT_STORAGE_KEY = 'sessionsViewPane.simpleCompact';
 const SIMPLE_LEGACY_RECENT_ONLY_STORAGE_KEY = 'sessionsViewPane.simpleRecentOnly';

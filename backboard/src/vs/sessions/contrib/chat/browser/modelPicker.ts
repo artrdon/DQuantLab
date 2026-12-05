@@ -5,10 +5,12 @@
 
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, IObservable, observableValue } from '../../../../base/common/observable.js';
-import { localize2 } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { BaseActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { isKeyBilledModelId } from '../../../../platform/agentHost/common/byokProviders.js';
+import { isKeyBilledModelId, CUSTOM_PROVIDER_ID } from '../../../../platform/agentHost/common/byokProviders.js';
+import { ExtensionIdentifier } from '../../../../platform/extensions/common/extensions.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -108,6 +110,7 @@ export class ModelPicker extends Disposable {
 		@ILanguageModelsService private readonly _languageModelsService: ILanguageModelsService,
 		@ISessionsProvidersService private readonly _sessionsProvidersService: ISessionsProvidersService,
 		@IStorageService private readonly _storageService: IStorageService,
+		@IQuickInputService private readonly _quickInputService: IQuickInputService,
 		@ITelemetryService private readonly _telemetryService: ITelemetryService,
 		@INewChatModelPickerService private readonly _newChatModelPickerService: INewChatModelPickerService,
 		@IAgentCliSetupService private readonly _agentCliSetupService: IAgentCliSetupService,
@@ -150,6 +153,8 @@ export class ModelPicker extends Disposable {
 			showAutoModel: () => !!getModelPickerOptionsForSession(this._session.get(), this._sessionsProvidersService).showAutoModel,
 			getSetupCandidates: () => this._getSetupCandidates(),
 			runSetup: (id: string) => { void this._agentCliSetupService.beginSetup(id); },
+			getCustomModels: () => this._readCustomModels(),
+			addCustomModel: () => this._addCustomModel(),
 		};
 
 		const pickerOptions: IChatInputPickerOptions = {
@@ -274,6 +279,83 @@ export class ModelPicker extends Disposable {
 			}
 		}
 		return this._agentCliSetupService.getSetupCandidates(registered);
+	}
+
+	/**
+	 * Profile-scoped list of models the user added manually via the picker's
+	 * "Add Model" entry. Persisted so the entries survive restarts.
+	 */
+	private static readonly CUSTOM_MODELS_STORAGE_KEY = 'sessions.modelPicker.customModels.v1';
+
+	private _readCustomModels(): ILanguageModelChatMetadataAndIdentifier[] {
+		const raw = this._storageService.get(ModelPicker.CUSTOM_MODELS_STORAGE_KEY, StorageScope.PROFILE);
+		if (!raw) {
+			return [];
+		}
+		try {
+			const entries: { identifier: string; name?: string }[] = JSON.parse(raw);
+			return entries
+				.filter(entry => typeof entry?.identifier === 'string' && entry.identifier.length > 0)
+				.map(entry => this._toCustomModel(entry.identifier, entry.name || entry.identifier));
+		} catch {
+			return [];
+		}
+	}
+
+	private _writeCustomModels(models: ReadonlyArray<{ identifier: string; name: string }>): void {
+		this._storageService.store(ModelPicker.CUSTOM_MODELS_STORAGE_KEY, JSON.stringify(models), StorageScope.PROFILE, StorageTarget.USER);
+	}
+
+	private _toCustomModel(identifier: string, name: string): ILanguageModelChatMetadataAndIdentifier {
+		return {
+			identifier,
+			metadata: {
+				extension: new ExtensionIdentifier('backboard.customModels'),
+				name,
+				id: identifier,
+				vendor: CUSTOM_PROVIDER_ID,
+				version: '0.0.1',
+				family: 'custom',
+				maxInputTokens: 0,
+				maxOutputTokens: 0,
+				isDefaultForLocation: {},
+			},
+		};
+	}
+
+	private async _addCustomModel(): Promise<void> {
+		const name = (await this._quickInputService.input({
+			prompt: localize('customModelNamePrompt', "Display name for the new model"),
+			placeHolder: localize('customModelNamePlaceholder', "e.g. DeepSeek Chat"),
+		}))?.trim() ?? '';
+		if (!name) {
+			return;
+		}
+
+		const id = (await this._quickInputService.input({
+			prompt: localize('customModelIdPrompt', "Model id for the new model"),
+			placeHolder: localize('customModelIdPlaceholder', "e.g. deepseek-chat"),
+			validateInput: (value: string) => {
+				const trimmed = value.trim();
+				if (!trimmed) {
+					return localize('customModelIdRequired', "Enter a model id");
+				}
+				if (/\s/.test(trimmed)) {
+					return localize('customModelIdNoSpaces', "Model ids cannot contain spaces");
+				}
+				return undefined;
+			},
+		}))?.trim() ?? '';
+		if (!id) {
+			return;
+		}
+
+		const identifier = `${CUSTOM_PROVIDER_ID}/${id}`;
+		const existing = this._readCustomModels();
+		if (existing.some(model => model.identifier === identifier)) {
+			return;
+		}
+		this._writeCustomModels([...existing.map(model => ({ identifier: model.identifier, name: model.metadata.name })), { identifier, name }]);
 	}
 
 	private _hasResolvedSessionModelVendor(modelIdentifier: string): boolean {

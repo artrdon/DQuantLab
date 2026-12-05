@@ -557,9 +557,46 @@ export function buildModelPickerItems(
 	onConfigure?: (model: ILanguageModelChatMetadataAndIdentifier, group: string) => void,
 	setupCandidates: readonly IModelPickerSetupCandidate[] = [],
 	onSetup?: (id: string) => void,
+	customModels: ILanguageModelChatMetadataAndIdentifier[] = [],
+	onAddModel: (() => void) | undefined = undefined,
 ): IActionListItem<IActionWidgetDropdownAction>[] {
 	const items: IActionListItem<IActionWidgetDropdownAction>[] = [];
 	const setupItems = createSetupItems(setupCandidates, onSetup);
+
+	// "Add Model" is the very first entry so a user can register a custom
+	// model straight from the picker, before Auto/Favorites/Promoted.
+	if (onAddModel) {
+		const addModelLabel = localize('chat.modelPicker.addModel', "Add Model");
+		items.push({
+			item: {
+				id: 'addModel',
+				enabled: true,
+				checked: false,
+				class: undefined,
+				tooltip: addModelLabel,
+				label: addModelLabel,
+				description: localize('chat.modelPicker.addModelDescription', "Add a custom model manually"),
+				run: () => onAddModel(),
+			},
+			kind: ActionListItemKind.Action,
+			label: addModelLabel,
+			description: localize('chat.modelPicker.addModelDescription', "Add a custom model manually"),
+			group: { title: '', icon: ThemeIcon.fromId(Codicon.add.id) },
+			hideIcon: false,
+			showAlways: true,
+			className: 'chat-model-picker-add-model',
+		});
+	}
+
+	// Manually added models get their own section, right under the add entry.
+	if (customModels.length > 0) {
+		items.push({ kind: ActionListItemKind.Separator, label: localize('chat.modelPicker.customModels', "Custom Models") });
+		for (const model of customModels) {
+			const { action: customAction, ariaDescription: customAriaDesc } = createModelAction(model, selectedModelId, onSelect, configAccess, undefined, true, isUBB);
+			items.push(createModelItem(customAction, model, openerService, undefined, isUBB, customAriaDesc));
+		}
+	}
+
 	if (models.length === 0) {
 		if (!showAutoModel) {
 			// Auto is not available for this session type (e.g. the Claude agent
@@ -1225,6 +1262,13 @@ export class ModelPickerWidget extends Disposable {
 		};
 
 		const models = this._delegate.getModels();
+		const customModels = this._delegate.getCustomModels?.() ?? [];
+		const onAddModel = this._delegate.addCustomModel
+			? () => {
+				this._actionWidgetService.hide();
+				void this._delegate.addCustomModel!().then(() => this.show(anchorElement));
+			}
+			: undefined;
 		const isUBB = !!this._entitlementService.quotas.usageBasedBilling;
 		const isSignedOut = this._entitlementService.entitlement === ChatEntitlement.Unknown;
 		const manifest = this._languageModelsService.getModelsControlManifest();
@@ -1271,6 +1315,8 @@ export class ModelPickerWidget extends Disposable {
 			onConfigure,
 			this._delegate.getSetupCandidates?.() ?? [],
 			this._delegate.runSetup ? (id: string) => this._delegate.runSetup!(id) : undefined,
+			customModels,
+			onAddModel,
 		);
 
 		// Collect all hover disposables so they are properly cleaned up when the
