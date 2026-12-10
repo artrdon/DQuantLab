@@ -1,128 +1,201 @@
-# DQuant Lab: the AI IDE for MQL4 and MQL5
+<div align="center">
 
-**AI IDE for MQL4 and MQL5.**
+# DQuant Lab
 
-DQuant Lab is an AI-powered development environment designed for MQL4 and MQL5 developers. Build, edit, debug, and develop algorithmic trading systems with AI assistance.
+### *Build trading algorithms with AI.*
 
-DQuant Lab is a desktop IDE built on Code - OSS (the open-source core of VS Code). Every chat session is bound to one MetaTrader generation - MQL4 or MQL5 - so the agent, its instructions, and its documentation lookup never mix the two APIs. Sessions keep their own language, so you can work on an EA for MetaTrader 4 in one session and an indicator for MetaTrader 5 in the next.
+**The open-source AI development environment for algorithmic trading.**
+
+DQuant Lab is an AI-powered desktop environment for MetaTrader 4 and MetaTrader 5. Describe a trading idea in plain language, let an AI agent write your Expert Advisor or indicator, compile it with your own MetaTrader installation, fix errors with AI help, and backtest the strategy in the MetaTrader Strategy Tester — all in one application.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-informational)](#getting-started)
-[![Built on Code - OSS](https://img.shields.io/badge/built%20on-Code%20--%20OSS-007ACC)](https://github.com/microsoft/vscode)
+[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)](#installation)
+[![Built on](https://img.shields.io/badge/Built%20on-Code--OSS-007ACC)](https://github.com/microsoft/vscode)
 
-[Getting started](#getting-started) - [Features](#features) - [Development](#development) - [License](#license)
+**[English](README.md) · [Русский](README.ru.md) · [Srpski](README.sr.md)**
 
-## What it does
+---
 
-Use the welcome screen to pick a language and a project name. DQuant Lab creates a session whose agent profile, system instructions and reference lookups are pinned to that language:
+[What is DQuant Lab](#what-is-dquant-lab) · [Key features](#key-features) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Installation](#installation) · [Supported AI models](#supported-ai-models) · [FAQ](#faq) · [Roadmap](#roadmap) · [License](#license)
 
-| Language | Target | What the agent works with |
-| --- | --- | --- |
-| **MQL4** | MetaTrader 4 | `.mq4` / `.mqh`, Expert Advisors, custom indicators, scripts. MQL4 order model and event handlers. |
-| **MQL5** | MetaTrader 5 | `.mq5` / `.mqh`, Expert Advisors, custom indicators, scripts, services. MQL5 trading API, `OnCalculate`, `CTrade`, events. |
+</div>
 
-A session created for MQL5 stays MQL5 when you switch back to it. Sessions created before the language picker existed keep working unchanged.
+---
 
-## Features
+## Screenshots
 
-- **Language-bound sessions:** MQL4 or MQL5 chosen once per session, restored with the session, and never shared with other sessions.
-- **Terminal-bound projects:** the welcome screen lists every MetaTrader terminal found on the machine. Picking one creates the session in that terminal's own `MQL5`/`MQL4` folder, so experts, indicators and scripts are written where the terminal loads them — nothing has to be copied afterwards, and the session uses that terminal's compiler and tester.
-- **Last used model is remembered:** the model picker stores the selection in the app profile, so a new window, a new session or a restart starts on the model you used last instead of falling back to the first entry.
-- **Reference-first agent instructions:** the agent is told to check the official MQL4/MQL5 reference (docs.mql4.com, mql5.com/en/docs) before writing API calls, and not to invent functions, constants or signatures.
-- **AI coding agents:** agents read, write and run code in your project, with checkpoints you can rewind and a review panel for every change.
-- **Bring your own key (BYOK):** OpenAI, Anthropic, Google Gemini, xAI Grok, OpenRouter or any OpenAI-compatible endpoint, stored in your OS keychain.
-- **Bring your own subscription (BYOS):** run agents on your Claude Pro/Max or ChatGPT Plus/Pro plan.
-- **Hosted models:** Claude, GPT, Gemini, Kimi, DeepSeek, Qwen, GLM and more from one model picker.
-- **Parallel agent sessions:** organize work by project, branch and session; run agents side by side in isolated git worktrees.
-- **Real MQL compilation:** the agent compiles `.mq5` files with MetaTrader 5 `MetaEditor64.exe` and `.mq4` files with MetaTrader 4 `MetaEditor.exe` (through Wine on Linux and macOS), reads the real errors and warnings with line numbers, fixes the file and compiles again.
-- **Backtests, not just compiles:** after compiling an Expert Advisor the agent can call the strategy tester (`test_mql_strategy`), which launches that session's terminal with a generated `[Tester]` config, waits for the report and returns trades, profit, drawdown and profit factor.
-- **A real editor:** the Code - OSS editing experience with files, terminals, debugging and extensions, in the same window.
+> **TODO — screenshots are not yet available in this repository.** Before publication, capture and add real screenshots of the application, for example under `assets/screenshots/`:
 
-### Terminals and the agent tools
+1. **Main application window** — the editor with the chat panel and the session welcome screen.
+2. **AI-assisted MQL development** — a chat conversation where the agent creates an Expert Advisor.
+3. **Compilation and error correction** — compiler diagnostics with line numbers and the agent fixing an error.
+4. **Strategy testing** — the AI reporting a backtest result (trades, profit, drawdown, profit factor) in the chat.
 
-The welcome screen scans the usual Wine/CrossOver prefixes on Linux and macOS and the program-files/AppData roots on Windows for MetaTrader terminals. For each one it resolves:
+---
 
-- the MQL folder the session works in (`.../MQL5` or `.../MQL4`),
-- the data folder (`AppData/Roaming/MetaQuotes/Terminal/<id>`, or the portable install folder),
-- `MetaEditor*.exe`, `terminal*.exe` and `metatester*.exe`,
-- the Wine prefix (Linux/macOS).
+## What is DQuant Lab?
 
-Those paths are stored on the session and passed to the agent runtime as `DQUANT_METAEDITOR_PATH`, `DQUANT_TERMINAL_PATH`, `DQUANT_TESTER_PATH`, `DQUANT_TERMINAL_DATA_DIR`, `DQUANT_WINE_PREFIX` and `DQUANT_WINE_PATH`, so the tools always use the selected terminal. A terminal can be added manually from the welcome screen when detection misses it.
+DQuant Lab is a desktop app for building trading algorithms with the help of AI agents. You talk to the agent, it writes and edits code for you, compiles it with the real MetaEditor, and can test the finished Expert Advisor in the Strategy Tester.
 
+It is built **for the MetaTrader development workflow** — not a generic AI coding assistant bolted onto a text editor:
 
-### MQL5 compiler
+- Every chat session is bound to **one** MetaTrader generation — MQL4 or MQL5 — so the agent never mixes the two APIs.
+- Projects live **directly inside your MetaTrader** `MQL4`/`MQL5` folder, so the terminal loads your code as soon as you save it.
+- The agent compiles with **your own installed MetaEditor** and reads the **real compiler errors** — it does not guess whether the code works.
+- It can run **real backtests** through your terminal's Strategy Tester and report the results.
 
-The agent tool `compile_mql5` uses the official `metaeditor64.exe` from your MetaTrader 5 installation. It never downloads or bundles MetaQuotes binaries.
+### Who is it for?
 
-Detection is automatic: Linux and macOS scan the usual Wine/CrossOver prefixes, Windows scans the program-files roots, and macOS also checks the MetaTrader 5 app bundle. To point at a custom installation, add a `mql5` block to `.backboard/settings.json` in the project or to `~/.backboard/settings.json`:
+- Algorithmic traders who want to create their own Expert Advisors and indicators.
+- MQL4 / MQL5 developers who want to move faster with AI assistance.
+- Traders without deep programming experience who want to turn an idea into a working, testable algorithm.
+- Quant enthusiasts exploring AI-assisted strategy development.
 
-```json
-{
-  "mql5": {
-    "metaeditorPath": "/home/you/.wine/drive_c/Program Files/MetaTrader 5/MetaEditor64.exe",
-    "winePath": "/usr/bin/wine",
-    "winePrefix": "/home/you/.wine"
-  }
-}
-```
+### What DQuant Lab is *not*
 
-`metaeditorPath` is required for an override; `winePath` and `winePrefix` apply to Linux and macOS. Compiler logs are kept in `~/.backboard/logs/mql5/`.
+- It is **not** a trading signal service and does not give buy/sell recommendations.
+- It is **not** an automated profit-generating system and makes no performance promises.
+- It is **not** a web-based backtesting service.
+- It is **not** a trading bot — it builds and tests algorithms; it does not trade on your behalf.
 
-Agent integrations require the credentials or accounts for the services you choose. Access to hosted services is separate from this repository's source-code license.
+---
 
-### Security and credentials
+## Key features
 
-- **Hosted-model API key:** stored in `~/.backboard_ide/config.json`. The agent never reads it
-  from disk - the host injects it as `BACKBOARD_API_KEY` / `BACKBOARD_API_URL` into the
-  spawned `cli-ts` environment, and `cli-ts` checks `process.env` before touching any file.
-- **BYOK for OpenAI, Anthropic, Google, xAI and OpenRouter:** keys are added on the API Keys
-  page (account menu, or "DQuant Lab: API Keys" in the command palette). The Electron main
-  process is the single owner: it validates a key through the runtime, then saves it as an
-  encrypted `secret://` entry in application storage - the same keychain-backed store
-  `ISecretStorageService` uses - and activates it in the agent host. The host hands the key
-  set to each `cli-ts` serve process over stdin, never through argv, the environment or a file.
-- **Key-billed models** appear in the model picker as their own sections next to the
-  hosted and subscription models. The selected model is the billing route: adding or removing
-  a key never silently changes what an existing session bills to.
-- Credentials can be overridden via environment variables for CI or local development.
-  Provider keys deliberately cannot.
+### AI-powered MQL development
 
-### Telemetry
+Describe your trading idea in plain language. The AI agent creates, reads and modifies MQL4 / MQL5 code — Expert Advisors, indicators and scripts — directly in the editor. Every change is shown in a review panel, and you can rewind to an earlier checkpoint if you do not like the result. Fine-tune with follow-up prompts until the algorithm does what you want.
 
-- **No analytics keys ship in this repository.** Product analytics (PostHog) and
-  ad-conversion reporting stay off unless a build supplies a key: release builds stamp
-  `backboardAnalytics.posthogKey` into `backboard/product.json` at build time, and builds
-  from source send nothing. When enabled, analytics follow the `telemetry.telemetryLevel`
-  setting.
-- **Computer use** runs the bundled [cua-driver](backboard/cua-driver/README.md). Its usage
-  telemetry key is also supplied at build time (`CUA_DRIVER_POSTHOG_KEY`), so a source build
-  sends none. In builds that include it, set `CUA_DRIVER_RS_TELEMETRY_ENABLED=0`, or
-  `"telemetry_enabled": false` in `~/.cua-driver/config.json`, to turn it off.
+### MQL4 and MQL5, never mixed
+
+Each session is locked to one language: MQL4 (MetaTrader 4) or MQL5 (MetaTrader 5). The agent follows that language's official reference and checks functions against the documentation before using them, so you do not end up with invented API calls or code that silently means something else in the other platform.
+
+### Compile and fix
+
+Compile from inside the app: the agent runs the MetaEditor of your installed MetaTrader — natively on Windows, through Wine on Linux and macOS — returns the **real** errors and warnings with line numbers, corrects the code and compiles again until the build is clean. No external compiler setup, no copy-pasting between tools.
+
+### Backtesting in the MetaTrader Strategy Tester
+
+After a successful compile, ask the agent to test the strategy. It launches your terminal's Strategy Tester over the chosen symbol and period, waits for the report, and summarises the results for you: trades, net profit, drawdown and profit factor. A clean compile and a good backtest are then both visible in one conversation.
+
+### Your preferred AI models
+
+Choose how you want to pay for the intelligence:
+
+- **Hosted models** — sign in with a DQuant Lab account and use models from the built-in picker.
+- **Bring your own key (BYOK)** — OpenAI, Anthropic, Google Gemini, xAI or OpenRouter, stored securely on your machine.
+- **Custom API** — point the app at any OpenAI-compatible endpoint (DeepSeek and many others).
+- **Your own subscription** — use an existing Claude or ChatGPT plan (where the platform supports it).
+
+The model picker remembers your last selection, and API keys are validated before they are saved.
+
+### A complete development workspace
+
+DQuant Lab is a full-featured editor: files and folders, search, integrated terminal, Git and extensions — in the same window as the AI chat. MetaTrader terminals on your machine are detected automatically, and sessions can be organised by project, with several agents running side by side in isolated workspaces.
+
+---
+## How it works
+
+1. **Install and launch DQuant Lab** — on your Windows, macOS or Linux computer.
+2. **Connect an AI model** — sign in with a DQuant Lab account, add a provider API key, or connect your existing Claude/ChatGPT subscription.
+3. **Pick your MetaTrader terminal** — the welcome screen finds the MetaTrader 4/5 installations on your machine; choose one, choose MQL4 or MQL5, and name the project.
+4. **Describe your trading idea** — in plain language, for example: *"Create an Expert Advisor for MetaTrader 5 that buys when the RSI crosses above 30 and closes the position when it crosses below 70."*
+5. **Let the AI write the code** — the agent creates or modifies the `.mq5` / `.mq4` file directly in your terminal's MQL folder and shows you every change for review.
+6. **Compile the result** — the agent runs your real MetaEditor, reads the errors and warnings, and fixes them with you.
+7. **Test the strategy** — the agent runs a backtest in your terminal's Strategy Tester and reports trades, profit, drawdown and profit factor.
+8. **Iterate** — refine the strategy in the chat, recompile, re-test. You stay in control of the code at every step.
+
+---
 
 ## Getting started
 
-### Run from source on macOS
+### What you need
 
-Install these prerequisites:
+- A computer running **Windows, macOS or Linux**.
+- **MetaTrader 4 or 5** installed (free, from your broker). You need it for compiling and backtesting — DQuant Lab uses *your* MetaEditor and terminal and does not bundle MetaQuotes software. On Linux/macOS, MetaTrader can run through Wine (a standard `~/.wine` prefix, CrossOver or the macOS MetaTrader app).
+- **AI access** — either sign in with a DQuant Lab account for hosted models, or bring your own API key (OpenAI, Anthropic, Google Gemini, xAI, OpenRouter, or any OpenAI-compatible endpoint), or connect your Claude/ChatGPT subscription.
 
-- **Git** to clone the repository.
-- **Node.js 24.15.0**, pinned in [`.nvmrc`](backboard/.nvmrc), with npm.
-- **Bun** to run the TypeScript agent runtime in a development checkout.
-- **Xcode Command Line Tools** for native dependencies.
+### 1. Install and launch DQuant Lab
+
+Official installers will be published on the [Releases page](https://github.com/artrdon/DQuantLab/releases) as soon as the first release is out. Until then, DQuant Lab is distributed as source code — see [Installation](#installation) for the build steps.
+
+### 2. Connect an AI model
+
+- **Hosted models:** open the account menu and sign in with your DQuant Lab account, then pick a model in the model picker next to the chat input.
+- **Your own key:** open the account menu → **API Keys**, select a provider, and paste your key. It is validated before being saved. Supported: OpenAI, Anthropic, Google Gemini, xAI, OpenRouter, Custom API.
+- **Custom API (OpenAI-compatible endpoints):** choose **Custom API** in the API Keys page and enter the base URL (for example `https://api.deepseek.com/v1`) and your model name.
+- **Your subscription:** connect your Claude or ChatGPT plan through the model picker on supported platforms.
+
+The model picker remembers the last model you used, so the next session starts with your usual choice.
+
+### 3. Connect MetaTrader
+
+Open a new session. The welcome screen automatically lists every MetaTrader 4/5 terminal found on your machine. Click the card of the terminal you want to work with — if detection misses it, use **“Specify the MQL folder manually”** and point at the `MQL4` or `MQL5` folder. If you do not have a terminal yet, you can still create a session and just choose MQL4 or MQL5.
+
+### 4. Start your first project
+
+1. On the welcome screen, select your MetaTrader terminal, choose **MQL4** or **MQL5**, type a project name and create the session.
+2. In the chat, describe what you want to build.
+3. Ask the agent to **compile** the code once it is written.
+4. After a clean compile, ask the agent to **test the strategy** on a symbol and time range.
+
+Your files are created directly in the terminal's `MQL4`/`MQL5` folder, so you can also open them in the chart right away — no copying files after saving.
+
+---
+
+## Installation
+
+### Official installers (coming soon)
+
+DQuant Lab targets **Windows, macOS and Linux**. Signed installers (Windows EXE, macOS DMG, Linux DEB/TAR.GZ) are produced by the project's release pipeline and will be published on the **[Releases page](https://github.com/artrdon/DQuantLab/releases)**. Watch that page for the first public release.
+
+### Build from source
+
+Until the first release is published, DQuant Lab is distributed as source code. The application is a fork of Code-OSS (the open-source core of Visual Studio Code); building it takes around 10–20 minutes on a modern machine.
+
+<details>
+<summary><b>macOS</b></summary>
+
+**Prerequisites**
+
+- Git
+- [Node.js 24.15.0](https://nodejs.org/) (pinned in `backboard/.nvmrc`)
+- [Bun](https://bun.sh/) — required by the AI runtime
+- Xcode Command Line Tools
+
+**Build and run**
 
 ```bash
-npm run dev-setup   # from backboard/, once per checkout
-npm run dev         # build, launch and watch
-npm run dev-logs    # follow the output
+git clone https://github.com/artrdon/DQuantLab.git
+cd backboard
+npm run dev-setup   # installs dependencies and downloads Electron (once)
+npm run dev         # build, launch and watch for changes
+npm run dev-logs    # optional: follow the build and app output
 ```
 
-The launcher downloads Electron and prepares built-in extensions. For UI changes, wait for the watcher and run **Developer: Reload Window** in the app. Restart the app after main-process changes.
+**Tip:** the launcher prepares built-in extensions on first run. For UI changes, run **Developer: Reload Window** in the app while the watcher is active.
 
-### Run from source on Linux
+</details>
 
-Install Node.js 24.15.0, Bun, and the Electron build dependencies (`build-essential`, `pkg-config`, `python3`, `libx11-dev`, `libxkbfile-dev`, `libsecret-1-dev`, `libgtk-3-dev`, `libnss3`, `libasound2`):
+<details>
+<summary><b>Linux (Debian/Ubuntu, x86_64)</b></summary>
+
+**Prerequisites**
+
+- Git
+- [Node.js 24.15.0](https://nodejs.org/)
+- [Bun](https://bun.sh/)
+- Electron build dependencies:
 
 ```bash
+sudo apt-get install build-essential pkg-config python3 libx11-dev \
+  libxkbfile-dev libsecret-1-dev libgtk-3-dev libnss3 libasound2
+```
+
+**Build and run**
+
+```bash
+git clone https://github.com/artrdon/DQuantLab.git
 cd backboard
 npm ci
 npm run electron
@@ -130,117 +203,104 @@ npm run watch
 ./scripts/code.sh
 ```
 
-### Connect a model provider
+**Note:** the project also packages a Linux `.deb`/tarball release via `scripts/build_vscode_release_linux.sh` (used by the CI pipeline).
 
-Open the app and complete the sign-in or provider setup for your chosen integration. For local development, you can supply the hosted-model key through environment variables in the launch terminal:
+</details>
 
-```bash
-export BACKBOARD_API_KEY="your-api-key"
-./scripts/code.sh
-```
+<details>
+<summary><b>Windows</b></summary>
 
-The IDE passes resolved credentials to the agent process. The standalone CLI also supports environment variables; see the [CLI runtime guide](backboard/cli-ts/README.md) for its configuration and provider options.
+Windows releases are built and signed by the project's release pipeline and are published as ready-made installers on the Releases page. A development build from source on Windows is currently not documented — the installers are the intended path on Windows.
 
-## Development
+</details>
 
-Run these commands from `backboard/`. The `dev.sh` supervisor is for macOS; Windows and Linux use `npm run watch` with the launch commands above.
+> **Developer setup details** (toolchain, troubleshooting, release packaging) live in the existing developer documentation: [`backboard/DEV_ENVIRONMENT.md`](backboard/DEV_ENVIRONMENT.md), [`backboard/cli-ts/README.md`](backboard/cli-ts/README.md) and the [`scripts/`](scripts/) release guides.
 
-| Command | Purpose |
-| --- | --- |
-| `./scripts/dev.sh` | Set up, build, launch and watch for changes. |
-| `./scripts/dev.sh doctor` | Check the local toolchain. |
-| `./scripts/dev.sh setup` | Install editor dependencies and download Electron. |
-| `./scripts/dev.sh logs` | Follow build output. |
-| `./scripts/dev.sh status` | Inspect the development processes. |
-| `./scripts/dev.sh stop` | Stop the app and watcher. |
-| `npm run watch` | Watch client and extension builds on any platform. |
-| `npm run typecheck-client` | Type-check the main application sources. |
+---
 
-After changing renderer code, wait for the watcher to finish and run **Developer: Reload Window**. See the [development guide](backboard/DEV_ENVIRONMENT.md) for the full workflow and troubleshooting.
+## Supported AI models
 
-To work on the agent runtime separately:
+You are never tied to one vendor. Bring your own API key and use your preferred model — *BYOK*, or “bring your own key”.
 
-```bash
-cd backboard/cli-ts
-bun install
-bun run dev
-bun run validate
-```
+| Access | How it works | API key needed | Custom endpoint |
+| --- | --- | --- | --- |
+| **DQuant Lab hosted models** | Sign in with a DQuant Lab account and pick a model (Claude, GPT, Gemini and more from one picker) | No (account sign-in) | – |
+| **OpenAI** | Add your OpenAI API key in **API Keys** | Yes | – |
+| **Anthropic (Claude)** | Add your Anthropic API key | Yes | – |
+| **Google Gemini** | Add your Google AI Studio key | Yes | – |
+| **xAI (Grok)** | Add your xAI API key | Yes | – |
+| **OpenRouter** | Add your OpenRouter key — one key, many models | Yes | – |
+| **Custom API** | Any OpenAI-compatible endpoint; you set the base URL and model ID (e.g. `https://api.deepseek.com/v1` + a model name) | Yes | ✅ Yes |
 
-### DQuant Lab sources
+**One more option:** if you already pay for Claude or ChatGPT, you can connect your existing subscription on supported platforms instead of an API key (not available on Windows).
 
-The MQL4/MQL5 integration lives in dedicated modules on top of the existing session and agent-host architecture:
+---
 
-| Path | Contents |
-| --- | --- |
-| [`backboard/src/vs/sessions/contrib/dquant/`](backboard/src/vs/sessions/contrib/dquant/) | Welcome screen (language + project name) and its styling. |
-| [`backboard/src/vs/sessions/services/dquant/`](backboard/src/vs/sessions/services/dquant/) | Per-session language profile service. |
-| [`backboard/src/vs/workbench/contrib/dquant/prompts/`](backboard/src/vs/workbench/contrib/dquant/prompts/) | MQL4 and MQL5 agent instructions. |
-| [`backboard/src/vs/platform/agentHost/node/dquant/`](backboard/src/vs/platform/agentHost/node/dquant/) | Session context injected into the agent system prompt. |
+## FAQ
 
-### Re-branding the app icons
+**Is DQuant Lab free?**
+Yes. DQuant Lab itself is free and open source. The AI models you use are billed by the provider you choose — through your own API key, your existing subscription, or the hosted service you sign in to.
 
-Every platform icon is generated from one square PNG (1024x1024 recommended, transparent background):
+**Is it open source?**
+Yes. DQuant Lab is released under the [MIT License](LICENSE).
 
-```bash
-scripts/rebrand-icons.sh path/to/logo-1024.png                    # platform icons only
-scripts/rebrand-icons.sh path/to/logo-1024.png --dock             # + macOS Dock variants
-scripts/rebrand-icons.sh path/to/logo-1024.png --dock --in-app    # + the in-app SVG logos
-```
+**Do I need an API key?**
+No. Sign in with a DQuant Lab account for hosted models, or connect your Claude/ChatGPT subscription. An API key is optional and only needed if you want to use your own key directly with a provider.
 
-The script rewrites the `backboard/resources/{darwin,linux,win32,server}` assets, rebuilds `code.icns` (via `iconutil`, `png2icns` or a bundled Python writer), and verifies every size it produced. With `--in-app` it also rewrites the UI logos under `backboard/src/**/media` as 256px PNGs embedded in SVG, using the colour each surface expects (black silhouettes for the mark and title icons, `#D9D9D9` for the dark-theme sessions logo, brand blue for the blue mark), and refreshes the matching `backboard/out` copies so a running dev build picks them up after a window reload.
+**Do I need MetaTrader installed?**
+For compiling and backtesting — yes. DQuant Lab uses the MetaEditor and terminal that *you* have installed and never downloads MetaQuotes binaries. Without a terminal you can still use DQuant Lab to write and edit MQL code. On Linux/macOS, MetaTrader runs through Wine (a `~/.wine` prefix, CrossOver or the macOS app).
 
-### Repository layout
+**Does it support both MQL4 and MQL5?**
+Yes. Each session is bound to one generation — MQL4 (MetaTrader 4) or MQL5 (MetaTrader 5) — and the agent keeps the two APIs strictly separate.
 
-| Path | Contents |
-| --- | --- |
-| [`backboard/`](backboard/) | The Code - OSS fork, application source, built-in extensions and build tooling. |
-| [`backboard/src/vs/sessions/`](backboard/src/vs/sessions/) | Agent workspace UI, session navigation and chat surfaces. |
-| [`backboard/src/vs/platform/agentHost/`](backboard/src/vs/platform/agentHost/) | Agent process management and provider integrations. |
-| [`backboard/cli-ts/`](backboard/cli-ts/) | The Bun/TypeScript agent runtime, tools, skills and MCP support. |
-| [`scripts/`](scripts/) | Release and packaging scripts. |
-| [`docs/`](docs/) | Project documentation and technical references. |
+**Does DQuant Lab trade automatically on my account?**
+No. DQuant Lab is a development environment: it writes, compiles and backtests algorithms. It does not place orders or manage your account, and a successful backtest is never a guarantee of future results.
 
-## Building a release
+**Can I use my own AI model?**
+Yes. Bring your own key for OpenAI, Anthropic, Google Gemini, xAI or OpenRouter, or point DQuant Lab at any OpenAI-compatible endpoint through **Custom API**. You can also connect an existing Claude or ChatGPT subscription on supported platforms.
 
-| Target | Command |
-| --- | --- |
-| Linux x64 `.deb` | `cd backboard && npm run electron && npm run gulp -- vscode-linux-x64 vscode-linux-x64-prepare-deb vscode-linux-x64-build-deb` |
-| Linux release (container) | `scripts/linux-release/build-in-container.sh` |
-| Windows / macOS | See [Windows packaging](scripts/windows-release/README.md) and [macOS installer assets](scripts/dmg-assets/README.md). |
+**Where are my files kept?**
+Your MQL files are created directly in the `MQL4`/`MQL5` folder of the MetaTrader terminal you selected, exactly where the terminal expects them.
 
-The Linux package is `dquant-lab` and installs `/usr/share/dquant-lab/dquant-lab`, `dquant-lab.desktop` and the `dquant-lab` icon name. See [Linux packaging](scripts/linux-release/README.md).
+---
 
-## Documentation
+## Roadmap
 
-- [Remote agent locations (EC2)](docs/cloud-agent-locations.md)
-- [Development environment](backboard/DEV_ENVIRONMENT.md)
-- [CLI runtime and configuration](backboard/cli-ts/README.md)
-- [Sessions architecture and layering](backboard/src/vs/sessions/LAYERS.md)
-- [Session layout](backboard/src/vs/sessions/LAYOUT.md)
-- [Linux packaging](scripts/linux-release/README.md)
+**Available now**
 
-## Contributing
+- AI-assisted creation and editing of MQL4 / MQL5 Expert Advisors, indicators and scripts
+- MQL4 and MQL5 sessions bound to your installed MetaTrader terminals
+- Compilation through your real MetaEditor, with AI-driven error diagnosis and fixing
+- Backtesting through the MetaTrader Strategy Tester with reported metrics
+- BYOK for OpenAI, Anthropic, Google Gemini, xAI, OpenRouter and any OpenAI-compatible endpoint
+- Chat review panel, checkpoints, parallel sessions and git-worktree isolation
 
-Bug reports, documentation improvements and code contributions are welcome.
+**On the way**
 
-1. Search existing issues before filing a new one. Include your operating system, app version or commit, reproduction steps and expected behavior.
-2. For substantial changes, open an issue first to discuss the approach.
-3. Keep each pull request focused on one change and describe what you tested.
-4. Follow the surrounding code style and [layering rules](backboard/src/vs/sessions/LAYERS.md).
+- First signed public releases with installers for Windows, macOS and Linux on the [Releases page](https://github.com/artrdon/DQuantLab/releases)
 
-The inherited [VS Code contribution guide](backboard/CONTRIBUTING.md) documents upstream practices and links to Microsoft's project; use those channels for issues or contributions that belong upstream.
+**Planned / community-driven**
 
-## Credits and lineage
+The roadmap beyond the first release is shaped by the community. Open an [issue](https://github.com/artrdon/DQuantLab/issues) to propose a feature or vote for one you need.
 
-**Thank you to Microsoft and the Visual Studio Code community.** DQuant Lab builds on Code - OSS, the MIT-licensed open-source core of Visual Studio Code. The upstream [Code - OSS repository](https://github.com/microsoft/vscode) is the foundation of this project, and the editor, workbench, terminal, debugger and extension infrastructure come from that work.
+---
 
-DQuant Lab started from the MIT-licensed **Backboard Desktop** project by Espri.ai and the Backboard Desktop contributors. The agent runtime, session architecture and update infrastructure in this repository originate there; they keep their original copyright and license notices.
+## Community and contributions
 
-We also thank the maintainers and contributors of the open-source dependencies used throughout the app. See [Third-party notices](backboard/ThirdPartyNotices.txt) and individual source files for acknowledgments and license information.
+- **Report a bug** — open an [issue](https://github.com/artrdon/DQuantLab/issues) and include your OS, app version or commit, reproduction steps and expected behaviour.
+- **Request a feature** — suggest it in the [Issues](https://github.com/artrdon/DQuantLab/issues) tracker.
+- **Contribute** — bug fixes, documentation and improvements are welcome. Read [`backboard/CONTRIBUTING.md`](backboard/CONTRIBUTING.md) and the developer docs linked in [Installation](#installation) before opening a pull request.
+
+---
+
+## Built on
+
+DQuant Lab is built on [Code - OSS](https://github.com/microsoft/vscode), the MIT-licensed open-source core of Visual Studio Code, and originates from the Backboard Desktop project. We thank Microsoft and the VS Code community for the editor, workbench, terminal, debugger and extension infrastructure this project is built on.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE). Upstream Microsoft copyright and license notices are retained in [`backboard/LICENSE.txt`](backboard/LICENSE.txt); third-party components keep their own licenses and notices (see `backboard/ThirdPartyNotices.txt`).
 
-The repository retains Microsoft's upstream copyright and license notice in [backboard/LICENSE.txt](backboard/LICENSE.txt), and the original Backboard Desktop notices in the files that came from that project. Third-party components retain their respective licenses and notices; see [ThirdPartyNotices.txt](backboard/ThirdPartyNotices.txt).
+
+
+
