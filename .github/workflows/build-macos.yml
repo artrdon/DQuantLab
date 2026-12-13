@@ -14,7 +14,6 @@ on:
         description: Override the version from backboard/product.json (for example, 3.1.27)
         required: false
         type: string
-  push:
 
 permissions:
   contents: read
