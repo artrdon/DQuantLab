@@ -40,6 +40,26 @@ jobs:
         with:
           bun-version: 1.3.14
 
+      # The gulp win32 packaging task strips and re-patches Authenticode on
+      # native modules (.node/.dll/.exe) via signtool.exe. The Windows SDK is
+      # installed on the runner, but its bin folder (with signtool.exe) is not
+      # on PATH by default. Same step as release-windows.yml; it needs no
+      # signing secrets.
+      - name: Add Windows SDK signing tools to PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $windowsKitsBin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $signTool = Get-ChildItem -LiteralPath $windowsKitsBin -Recurse -File -Filter 'signtool.exe' |
+            Where-Object { $_.FullName -match '[\\/]x64[\\/]signtool\.exe$' } |
+            Sort-Object -Property FullName -Descending |
+            Select-Object -First 1
+          if (-not $signTool) {
+            throw "Could not locate the x64 Windows SDK signtool under $windowsKitsBin."
+          }
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $signTool.DirectoryName
+          Write-Host "Using Windows SDK signing tools from $($signTool.DirectoryName)"
+
       - name: Install DQuant Lab dependencies
         working-directory: backboard
         env:
