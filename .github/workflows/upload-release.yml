@@ -77,6 +77,13 @@ jobs:
           echo "Total size:"
           du -sh dist
 
+      - name: Inspect downloaded artifacts
+        run: |
+          echo "=== Files downloaded from artifacts ==="
+          find dist -type f -printf '%p (%s bytes)\n'
+          echo "=== SHA256 ==="
+          find dist -type f -exec sha256sum {} \;
+          
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
