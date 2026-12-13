@@ -1,0 +1,127 @@
+
+name: Build DQuant Lab Windows
+
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    timeout-minutes: 360
+
+    env:
+      BACKBOARD_KEEP_COPILOT_SHIM_MARKER: "1"
+      BACKBOARD_CLI_TARGET: bun-windows-x64
+      GITHUB_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Node 24.15.0 can fast-fail with 0xC0000409 during Windows npm
+          # installs. The libuv fix first shipped in 24.16.0
+          # (nodejs/node#62561). Keep this on a fixed 24.x release satisfying
+          # backboard/.nvmrc, as release-windows.yml does.
+          node-version: "24.21.0"
+          cache: npm
+          cache-dependency-path: backboard/package-lock.json
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install DQuant Lab dependencies
+        working-directory: backboard
+        env:
+          npm_config_arch: x64
+          npm_config_cpu: x64
+          npm_config_foreground_scripts: 'true'
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          # Keep native dependency installs serialized on the Windows runner.
+          VSCODE_NPM_INSTALL_CONCURRENCY: '1'
+        run: npm ci --no-audit --no-fund
+
+      # The packaged app loads the DQuant Lab extension from extensions/backboard,
+      # and its runtime binary from extensions/backboard/bin. Both are generated
+      # artifacts, so they must exist before gulp packs the built-in extensions.
+      # Mirrors the build step in release-windows.yml minus signing.
+      - name: Build DQuant Lab application
+        working-directory: backboard
+        env:
+          VSCODE_ARCH: x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Produce out first so preLaunch does not start the all-target dev
+          # build (including Copilot) and compile the client a second time.
+          npm run compile-client
+          node build/lib/preLaunch.ts
+
+          Push-Location cli-ts
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test tests/ReleaseFeatures.test.ts
+          bun run build
+          Pop-Location
+
+          New-Item -ItemType Directory -Force extensions/backboard/bin | Out-Null
+          Copy-Item -Force cli-ts/backboard.exe extensions/backboard/bin/backboard-cli-ts.exe
+          npm exec -- tsgo --project ./extensions/backboard/tsconfig.json
+          npm --prefix extensions/backboard run test-updater
+
+          npm run gulp -- vscode-win32-x64
+          npm run gulp -- vscode-win32-x64-inno-updater
+
+      # Fail the build instead of publishing an app whose DQuant Lab extension
+      # or CLI runtime is missing; the packaged app cannot validate provider
+      # keys or start agent sessions without them.
+      - name: Verify the packaged DQuant Lab extension
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:GITHUB_WORKSPACE 'VSCode-win32-x64'
+          $packaged = Join-Path $app 'resources\app\extensions\backboard'
+          if (-not (Test-Path (Join-Path $app 'resources\app\product.json'))) {
+            throw "Missing packaged path: $app\resources\app\product.json"
+          }
+          foreach ($required in @(
+            (Join-Path $packaged 'package.json'),
+            (Join-Path $packaged 'out\extension.js'),
+            (Join-Path $packaged 'bin\backboard-cli-ts.exe')
+          )) {
+            if (-not (Test-Path -LiteralPath $required)) {
+              throw "Missing packaged path: $required"
+            }
+          }
+          $mainExecutables = Get-ChildItem -LiteralPath $app -File -Filter '*.exe'
+          if (-not $mainExecutables) {
+            throw "The packaged application is incomplete: no top-level executable exists in $app."
+          }
+          Write-Host "Validated packaged application: $($mainExecutables.Name -join ', ')"
+
+      - name: Create portable archive
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          Compress-Archive -Path 'VSCode-win32-x64\*' -DestinationPath 'Backboard-Studio-win32-x64.zip' -CompressionLevel Optimal
+          Get-Item 'Backboard-Studio-win32-x64.zip' | Select-Object Name, Length
+
+      - name: Upload portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: dquant-lab-windows-x64
+          path: Backboard-Studio-win32-x64.zip
+          if-no-files-found: error
+          retention-days: 3
