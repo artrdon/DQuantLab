@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Existing Release tag (e.g. 0.1.0)"
         required: true
         type: string
 
@@ -20,7 +20,7 @@ on:
         type: string
 
       macos_run_id:
-        description: "macOS build Run ID"
+        description: "macOS build Run ID (both architectures)"
         required: true
         type: string
 
@@ -39,6 +39,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.windows_run_id }}
+          name: dquant-lab-windows-x64
           path: dist/windows
 
       - name: Download Linux
@@ -47,31 +48,41 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.linux_run_id }}
+          name: dquant-lab-linux-deb
           path: dist/linux
 
-      - name: Download macOS
+      - name: Download macOS ARM64
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.macos_run_id }}
-          path: dist/macos
+          name: dquant-lab-macos-aarch64
+          path: dist/macos/arm64
 
-      - name: Debug downloaded files
+      - name: Download macOS Intel
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.macos_run_id }}
+          name: dquant-lab-macos-x86_64
+          path: dist/macos/x86_64
+
+      - name: Verify downloaded files
         run: |
-          echo "=== Downloaded files ==="
+          set -e
+          echo "Downloaded files:"
           find dist -type f
-          echo "=== Directory structure ==="
-          ls -laR dist
+          echo "Total size:"
+          du -sh dist
 
-      - name: Upload to Release
+      - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
-          files: |
-            dist/windows/**/*
-            dist/linux/**/*
-            dist/macos/**/*
+          files: dist/**/*
           fail_on_unmatched_files: true
+          overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
