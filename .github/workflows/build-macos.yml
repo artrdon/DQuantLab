@@ -45,12 +45,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           lfs: true
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: backboard/.nvmrc
           cache: npm
@@ -90,7 +90,7 @@ jobs:
           ls -lh "vscode-release/${{ steps.version.outputs.version }}/${{ matrix.arch }}/"
 
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: dquant-lab-macos-${{ matrix.arch }}
           path: vscode-release/${{ steps.version.outputs.version }}/${{ matrix.arch }}/Backboard-Studio-${{ matrix.arch }}.dmg

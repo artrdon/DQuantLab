@@ -20,12 +20,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           lfs: true
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           # Node 24.15.0 can fast-fail with 0xC0000409 during Windows npm
           # installs. The libuv fix first shipped in 24.16.0
@@ -139,7 +139,7 @@ jobs:
           Get-Item 'Backboard-Studio-win32-x64.zip' | Select-Object Name, Length
 
       - name: Upload portable archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: dquant-lab-windows-x64
           path: Backboard-Studio-win32-x64.zip
