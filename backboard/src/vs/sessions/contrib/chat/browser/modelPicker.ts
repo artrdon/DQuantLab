@@ -335,7 +335,7 @@ export class ModelPicker extends Disposable {
 		const id = (await this._quickInputService.input({
 			prompt: localize('customModelIdPrompt', "Model id for the new model"),
 			placeHolder: localize('customModelIdPlaceholder', "e.g. deepseek-chat"),
-			validateInput: (value: string) => {
+			validateInput: async (value: string) => {
 				const trimmed = value.trim();
 				if (!trimmed) {
 					return localize('customModelIdRequired', "Enter a model id");
