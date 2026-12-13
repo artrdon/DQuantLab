@@ -44,6 +44,16 @@ function createHarness(directory: string, events: string[], acceptInstall = fals
 			showWarningMessage: async (message: string) => { events.push(`warning:${message}`); }
 		}
 	};
+
+	// These updater tests exercise the cancellation flow through the macOS
+	// install path (currentMacAppPath and .dmg filenames). If the real platform
+	// leaked in, a Windows or Linux runner would branch into the Windows-user or
+	// Linux path and fail before reaching the cancellation logic. Pin the
+	// platform the module sees to darwin so the same deterministic flow runs on
+	// every CI OS.
+	const vmProcess = Object.create(process);
+	Object.defineProperty(vmProcess, 'platform', { value: 'darwin', configurable: true });
+
 	runInNewContext(fs.readFileSync(filename, 'utf8') + `
 currentMacAppPath = () => '/Applications/DQuant Lab.app';
 readCurrentAppVersion = () => versions.installed;
@@ -65,7 +75,7 @@ module.exports.harness = {
  checksum: sha256File
 };`, {
 		module, exports, require: (name: string) => name === 'vscode' ? vscode : localRequire(name),
-		process, Buffer, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval,
+		process: vmProcess, Buffer, URL, AbortController, setTimeout, clearTimeout, setInterval, clearInterval,
 		directory, events, versions, developmentBuild
 	}, { filename });
 	harness = (module.exports as { harness: UpdaterHarness }).harness;
