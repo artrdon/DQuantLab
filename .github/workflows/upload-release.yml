@@ -69,6 +69,13 @@ jobs:
           name: dquant-lab-macos-x86_64
           path: dist/macos/x86_64
 
+      - name: Rename files
+        run: |
+          set -e
+          mv dist/windows/Backboard-Studio-win32-x64.zip dist/windows/DQuant-Lab-Windows-x64.zip
+          mv dist/macos/arm64/Backboard-Studio-aarch64.dmg dist/macos/arm64/DQuant-Lab-macOS-ARM64.dmg
+          mv dist/macos/x86_64/Backboard-Studio-x86_64.dmg dist/macos/x86_64/DQuant-Lab-macOS-x86_64.dmg
+          
       - name: Verify downloaded files
         run: |
           set -e
@@ -83,12 +90,16 @@ jobs:
           find dist -type f -printf '%p (%s bytes)\n'
           echo "=== SHA256 ==="
           find dist -type f -exec sha256sum {} \;
-          
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
-          files: dist/**/*
+          files: |
+            dist/windows/DQuant-Lab-Windows-x64.zip
+            dist/macos/arm64/DQuant-Lab-macOS-ARM64.dmg
+            dist/macos/x86_64/DQuant-Lab-macOS-x86_64.dmg
+            dist/linux/*.deb
           fail_on_unmatched_files: true
           overwrite_files: true
         env:
